@@ -540,7 +540,7 @@ pub async fn auth_guard(
 // ---------- HTTP Auth & Web Service Management Routes ----------
 
 pub async fn health() -> Response {
-    Json(json!({ "ok": true, "app": "shellpilot" })).into_response()
+    Json(json!({ "ok": true, "app": "shellpilot", "version": crate::updater::APP_VERSION })).into_response()
 }
 
 pub async fn local_enter(

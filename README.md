@@ -54,7 +54,8 @@ curl -fsSL https://raw.githubusercontent.com/HANLINGVABCN/shellpilot-public/main
 - **实时监控**：CPU、内存、磁盘、网络和运行时间。Linux 使用 `/proc`，Windows 使用 PowerShell/CIM，不需要在服务器安装 ShellPilot Agent。
 - **文件管理**：浏览、上传、下载、编辑、复制、移动、回收站、压缩和解压；支持将文件所在目录打开到终端。
 - **内置 AI**：流式回答、批量查询、系统诊断、服务日志、文件修改预览、备份和校验；支持长期记忆管理、暂停继续、消息排队、停止任务、长消息折叠和历史对话管理。
-- **远程 Web 服务（三端统一）**：Windows / Android 可一键开启，无桌面 Linux 可通过 CLI 配置启停；单端口复用，强制管理员账号密码，支持可选 TOTP 两步验证（2FA）与一次性恢复码。
+- **远程 Web 服务（三端统一）**：Windows / Android 可一键开启，无桌面 Linux 可通过 CLI/TUI 配置启停；单端口复用，强制管理员账号密码，支持可选 TOTP 两步验证（2FA）与一次性恢复码。
+- **应用内软件更新（三端统一）**：Windows、Android、远程 Web 设置页与 Linux TUI 均支持一键检查 GitHub Releases 最新版、展示更新说明并严格校验 `SHA256SUMS.txt`；Linux 端支持网页和终端一键热替换重启，Windows 支持校验后一键拉起覆盖安装，Android 支持直链下载覆盖安装。
 - **MCP 联动**：内置 AI 与外部 MCP 共用 9 个工具、SSH 连接池、主机授权、执行策略和审计；HTTP / SSE 启用随机长路径前缀、手动域名白名单（绝不自动扫描域名）与 Bearer 密钥三重防护。
 - **桌面与手机**：Windows 记忆窗口尺寸、位置和最大化状态；安卓使用适合窄屏的页面导航。
 - **阅读与交互**：终端选区适配界面缩放；AI 输入框默认紧凑，上边缘可拖动调大调小并记忆高度，向上浏览时不被输出拉到底部，网页链接交给系统默认浏览器。

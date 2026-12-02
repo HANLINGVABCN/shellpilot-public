@@ -6,6 +6,7 @@ pub mod auth_crypto;
 pub mod qrcode;
 pub mod web_auth;
 pub mod service_ctl;
+pub mod updater;
 pub mod tui;
 pub mod tui_hosts;
 pub mod cli;
@@ -100,6 +101,7 @@ impl ExecConn {
 
 pub struct AppState {
     pub auth: crate::web_auth::AuthHub,
+    pub updater: crate::updater::UpdateHub,
     pub mcp_http:crate::mcp_http::Hub,
     pub workspace:crate::workspace::WorkspaceHub,
     pub folder_picker:std::sync::RwLock<Option<Arc<dyn Fn()->Result<Option<String>,String>+Send+Sync>>>,
@@ -125,6 +127,7 @@ impl AppState {
         let (tx_all, _) = tokio::sync::broadcast::channel(4096);
         Arc::new(Self {
             auth: crate::web_auth::AuthHub::new(),
+            updater: crate::updater::UpdateHub::new(),
             mcp_http:crate::mcp_http::Hub::new(),
             workspace:crate::workspace::WorkspaceHub::new(),
             folder_picker:std::sync::RwLock::new(None),

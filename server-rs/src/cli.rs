@@ -97,6 +97,7 @@ fn print_help() {
 常用快捷命令:
   shellpilot status                                   查看后台服务与监听状态
   shellpilot start | stop | restart                   后台启动 / 停止 / 重启服务
+  shellpilot update [--check]                         检查最新版本并一键校验自更新
   shellpilot logs                                     查看最近 50 行运行日志
   shellpilot serve [--bind <地址>] [--port <端口>]     前台直接运行服务（供 systemd 或调试使用）
   shellpilot --mcp                                    以 STDIO 模式运行 MCP 服务端
@@ -246,6 +247,37 @@ pub fn dispatch(raw_args: &[String]) -> CliAction {
             println!("{}", crate::service_ctl::read_recent_logs(&resolved_data, 50));
             Ok(())
         }
+        "update" | "upgrade" => (|| -> Result<(), String> {
+            let check_only = args.iter().any(|a| a == "--check");
+            let info = crate::updater::check_latest_blocking()?;
+            println!("当前版本 : v{}", info.current_version);
+            println!("最新版本 : v{} ({})", info.latest_version, info.tag_name);
+            if !info.has_update {
+                println!("✓ 当前已是最新版本。");
+                Ok(())
+            } else if check_only {
+                println!(
+                    "发现新版本 v{}，可运行 `shellpilot update` 一键更新。",
+                    info.latest_version
+                );
+                Ok(())
+            } else {
+                #[cfg(target_os = "linux")]
+                {
+                    let msg = crate::updater::apply_linux_update_from_tui(&info, &resolved_data)?;
+                    println!("✓ {msg}");
+                    Ok(())
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    println!(
+                        "请打开应用「配置 -> 软件更新」或前往发布页更新：{}",
+                        info.release_url
+                    );
+                    Ok(())
+                }
+            }
+        })(),
         "web" => run_web_cmd(&mut args[1..].to_vec(), &resolved_data),
         "mcp" => run_mcp_cmd(&mut args[1..].to_vec(), &resolved_data),
         other => Err(format!("未知子命令：{other}（直接运行 shellpilot 进入交互菜单，或 --help 查看用法）")),

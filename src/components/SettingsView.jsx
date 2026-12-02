@@ -4,6 +4,7 @@ import DataBackup from './DataBackup.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import McpSettings from './McpSettings.jsx';
 import WebServiceSettings from './WebServiceSettings.jsx';
+import UpdateSettings from './UpdateSettings.jsx';
 
 const rand = (p) => p + '_' + Math.random().toString(36).slice(2, 10);
 
@@ -209,7 +210,8 @@ export default function SettingsView({ auth, onLogout } = {}) {
           ['sec-params', '生成参数'],
           ['sec-backup', '数据备份'],
           ['sec-web-service', '远程 Web'],
-          ['sec-mcp', 'MCP 联动']
+          ['sec-mcp', 'MCP 联动'],
+          ['sec-update', '软件更新']
         ].map(([id, label]) => (
           <button
             key={id}
@@ -428,6 +430,7 @@ export default function SettingsView({ auth, onLogout } = {}) {
 
       <WebServiceSettings />
       <McpSettings settings={s} onSave={save}/>
+      <UpdateSettings auth={auth} />
 
       <div className="sec-title">操作审计</div>
       <div className="tip-line">AI 每次执行命令都会记录在 <code>data/audit.log</code>，可随时查看它干了什么。</div>

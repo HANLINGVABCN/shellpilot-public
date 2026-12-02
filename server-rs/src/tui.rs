@@ -23,7 +23,7 @@ use serde_json::json;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 
-pub const APP_VERSION: &str = "1.0.9";
+pub use crate::updater::APP_VERSION;
 const BOX_INNER_WIDTH: usize = 66;
 
 #[derive(Debug)]
@@ -1460,14 +1460,72 @@ fn flow_upgrade_uninstall(ui: &UiStyle, data_dir: &PathBuf) -> Result<(), InputE
     println!("  程序路径 : {exe}");
     println!("  数据目录 : {}", data_dir.display());
     println!();
-    println!("  {} 在线更新到最新版本（自动校验 SHA256，保留全部数据）", ui.amber("[1]"));
-    println!("  {} 卸载 ShellPilot", ui.red("[2]"));
+    println!("  {} 检查最新版本并在线更新（自动校验 SHA256，保留全部数据）", ui.amber("[1]"));
+    println!("  {} 使用安装脚本强制重装最新版（install.sh --upgrade）", ui.amber("[2]"));
+    println!("  {} 卸载 ShellPilot", ui.red("[3]"));
     println!("  {} 返回主菜单", ui.dim("[0]"));
     println!();
 
-    let pick = read_line_trimmed(&format!("{} 请选择 [0-2]: ", ui.amber("▸")))?;
+    let pick = read_line_trimmed(&format!("{} 请选择 [0-3]: ", ui.amber("▸")))?;
     match pick.as_str() {
         "1" => {
+            println!("\n  {} 正在连接 GitHub Releases 检查最新版本…", ui.cyan("▸"));
+            match crate::updater::check_latest_blocking() {
+                Ok(info) => {
+                    println!("  当前版本 : v{}", info.current_version);
+                    println!("  最新版本 : v{} ({})", ui.bold(&info.latest_version), info.tag_name);
+                    if !info.has_update {
+                        println!("\n  {} 当前已是最新版本，无需更新。", ui.green("✓"));
+                    } else {
+                        println!(
+                            "  安装包   : {}（{:.2} MB）",
+                            info.asset_name,
+                            info.asset_size as f64 / 1048576.0
+                        );
+                        if let Some(ref sha) = info.sha256 {
+                            println!("  SHA256   : {}", ui.dim(sha));
+                        }
+                        if !info.notes.is_empty() {
+                            print_copy_banner(ui, "更新说明");
+                            for line in info.notes.lines().take(18) {
+                                println!("  {line}");
+                            }
+                            print_copy_end(ui);
+                        }
+                        #[cfg(target_os = "linux")]
+                        {
+                            if prompt_confirm(
+                                ui,
+                                &format!("是否立即下载校验并更新到 v{}？", info.latest_version),
+                                true,
+                            )? {
+                                match crate::updater::apply_linux_update_from_tui(&info, data_dir) {
+                                    Ok(msg) => {
+                                        println!("  {} {msg}", ui.green("✓"));
+                                        println!(
+                                            "  请重新输入 {} 进入新版控制台。",
+                                            ui.amber("shellpilot")
+                                        );
+                                        return Err(InputErr::Eof);
+                                    }
+                                    Err(e) => println!("  {} 更新失败：{e}", ui.red("✕")),
+                                }
+                            }
+                        }
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            println!("  请前往发布页下载更新：{}", info.release_url);
+                        }
+                    }
+                }
+                Err(e) => {
+                    println!("  {} 检查更新失败：{e}", ui.red("✕"));
+                    println!("  可手动前往：https://github.com/HANLINGVABCN/shellpilot-public/releases/latest");
+                }
+            }
+            pause(ui);
+        }
+        "2" => {
             #[cfg(unix)]
             {
                 if prompt_confirm(ui, "将从 GitHub Releases 拉取最新版并平滑覆盖，继续？", true)? {
@@ -1493,7 +1551,7 @@ fn flow_upgrade_uninstall(ui: &UiStyle, data_dir: &PathBuf) -> Result<(), InputE
             }
             pause(ui);
         }
-        "2" => {
+        "3" => {
             #[cfg(unix)]
             {
                 if !prompt_confirm(ui, "确认卸载 ShellPilot 服务与可执行程序吗？", false)? {

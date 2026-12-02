@@ -19,6 +19,8 @@ fn main() {
                 | "restart"
                 | "status"
                 | "logs"
+                | "update"
+                | "upgrade"
                 | "version"
                 | "-v"
                 | "--version"
