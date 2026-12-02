@@ -1,6 +1,13 @@
 # 更新记录
 
-按 GitHub Release 标签记录；应用内部版本当前为 1.0.9。
+按 GitHub Release 标签记录；应用内部版本当前为 1.0.10。
+
+## [build-20261203-v1.0.10](https://github.com/HANLINGVABCN/shellpilot-public/releases/tag/build-20261203-v1.0.10) — 2026-12-03
+
+- 新增统一跨平台更新引擎（`/api/update/status`、`/api/update/check`、`/api/update/apply`），支持数字语义版本比对、GitHub Releases 更新日志预览、流式下载进度追踪与 `SHA256SUMS.txt` 强制防篡改校验。
+- Windows、Android 与远程 Web 设置页新增「软件更新」卡片与快捷导航入口：Linux 服务端支持在网页一键校验下载、原子替换程序并平滑重启（页面自动检测新版上线刷新）；Windows 本机桌面端支持校验后一键拉起免卸载覆盖安装；Android 端支持一键调用系统下载最新永久签名 APK 覆盖升级。
+- 升级 Linux 交互控制台 `[9] 检查更新与卸载` 为内置 Rust 原生版本检查与 SHA256 自更新（不依赖外部 `curl`），并新增 `shellpilot update` / `shellpilot update --check` 快捷命令；`/api/health` 同步返回当前版本号。
+- 前端 6 项测试、后端 56 项单元测试、`verify-updater.mjs` 4 组防篡改与原子自替换验收、`verify-tui.mjs` 7 组验收、桌面 1280px 与手机 393px/320px 零溢出排版核验及三端签名构建（运行 46935029559，一次通过）全部通过。未进行本次安卓真机后台或真实 Windows 安装实测。
 
 ## [build-20261202-v1.0.9](https://github.com/HANLINGVABCN/shellpilot-public/releases/tag/build-20261202-v1.0.9) — 2026-12-03
 
