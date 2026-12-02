@@ -42,7 +42,7 @@ ShellPilot 是运行在自己电脑或安卓设备上的 SSH 工作台。你可�
 curl -fsSL https://raw.githubusercontent.com/HANLINGVABCN/shellpilot-public/main/install.sh | bash
 ```
 
-之后随时在终端输入一个词 **`shellpilot`** 即可唤出交互控制台（支持一键引导配置、服务启停与日志、账号密码与 2FA 扫码、MCP 手动域名白名单、一键生成配置与 Nginx / Caddy 反代模板）。
+之后随时在终端输入一个词 **`shellpilot`** 即可唤出交互控制台（支持一键引导配置、服务启停与日志、账号密码与 2FA 扫码、服务器添加与 `.spex`/`.json` 备份导入导出、MCP 手动域名白名单、一键生成配置与 Nginx / Caddy 反代模板）。
 
 `Source code.zip` 和 `Source code.tar.gz` 是源码，日常使用无需下载。Windows 界面依赖系统 WebView2，安装程序会处理运行时安装。
 

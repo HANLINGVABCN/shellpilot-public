@@ -23,16 +23,16 @@ use serde_json::json;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 
-pub const APP_VERSION: &str = "1.0.8";
+pub const APP_VERSION: &str = "1.0.9";
 const BOX_INNER_WIDTH: usize = 66;
 
 #[derive(Debug)]
-enum InputErr {
+pub(crate) enum InputErr {
     Eof,
     Io(String),
 }
 
-struct UiStyle {
+pub(crate) struct UiStyle {
     color: bool,
     tty_in: bool,
     tty_out: bool,
@@ -58,26 +58,26 @@ impl UiStyle {
         }
     }
 
-    fn bold(&self, text: &str) -> String {
+    pub(crate) fn bold(&self, text: &str) -> String {
         self.paint("1", text)
     }
-    fn dim(&self, text: &str) -> String {
+    pub(crate) fn dim(&self, text: &str) -> String {
         self.paint("2", text)
     }
-    fn amber(&self, text: &str) -> String {
+    pub(crate) fn amber(&self, text: &str) -> String {
         self.paint("33;1", text)
     }
-    fn green(&self, text: &str) -> String {
+    pub(crate) fn green(&self, text: &str) -> String {
         self.paint("32;1", text)
     }
-    fn red(&self, text: &str) -> String {
+    pub(crate) fn red(&self, text: &str) -> String {
         self.paint("31;1", text)
     }
-    fn cyan(&self, text: &str) -> String {
+    pub(crate) fn cyan(&self, text: &str) -> String {
         self.paint("36", text)
     }
 
-    fn clear(&self) {
+    pub(crate) fn clear(&self) {
         if self.tty_out {
             print!("\x1b[2J\x1b[H");
             let _ = io::stdout().flush();
@@ -180,23 +180,23 @@ fn box_line(ui: &UiStyle, content: &str) -> String {
     )
 }
 
-fn print_section_header(ui: &UiStyle, title: &str) {
+pub(crate) fn print_section_header(ui: &UiStyle, title: &str) {
     println!();
     println!("{}", box_top(ui));
     println!("{}", box_line(ui, &ui.amber(&format!("ShellPilot · {title}"))));
     println!("{}", box_bot(ui));
 }
 
-fn print_copy_banner(ui: &UiStyle, title: &str) {
+pub(crate) fn print_copy_banner(ui: &UiStyle, title: &str) {
     println!();
     println!("{}", ui.dim(&format!("──── {title} ────")));
 }
 
-fn print_copy_end(ui: &UiStyle) {
+pub(crate) fn print_copy_end(ui: &UiStyle) {
     println!("{}", ui.dim("────────────────────────────────────────"));
 }
 
-fn read_line_trimmed(prompt: &str) -> Result<String, InputErr> {
+pub(crate) fn read_line_trimmed(prompt: &str) -> Result<String, InputErr> {
     print!("{prompt}");
     let _ = io::stdout().flush();
     let mut buf = String::new();
@@ -210,7 +210,7 @@ fn read_line_trimmed(prompt: &str) -> Result<String, InputErr> {
     Ok(buf.trim().to_string())
 }
 
-fn read_secret_line(ui: &UiStyle, prompt: &str) -> Result<String, InputErr> {
+pub(crate) fn read_secret_line(ui: &UiStyle, prompt: &str) -> Result<String, InputErr> {
     print!("{prompt}");
     let _ = io::stdout().flush();
     #[cfg(unix)]
@@ -239,7 +239,7 @@ fn read_secret_line(ui: &UiStyle, prompt: &str) -> Result<String, InputErr> {
     Ok(buf.trim_end_matches(&['\r', '\n'][..]).to_string())
 }
 
-fn prompt_confirm(ui: &UiStyle, question: &str, default_yes: bool) -> Result<bool, InputErr> {
+pub(crate) fn prompt_confirm(ui: &UiStyle, question: &str, default_yes: bool) -> Result<bool, InputErr> {
     let hint = if default_yes { "[Y/n]" } else { "[y/N]" };
     let prompt = format!("{} {} : ", ui.amber("?"), format!("{question} {hint}"));
     loop {
@@ -255,7 +255,7 @@ fn prompt_confirm(ui: &UiStyle, question: &str, default_yes: bool) -> Result<boo
     }
 }
 
-fn pause(ui: &UiStyle) {
+pub(crate) fn pause(ui: &UiStyle) {
     if ui.tty_in {
         let _ = read_line_trimmed(&format!("\n{}", ui.dim("按回车键继续...")));
     }
@@ -379,7 +379,8 @@ fn render_dashboard(ui: &UiStyle, data_dir: &PathBuf) {
         ui.dim("○ 未开启")
     };
     let domain_count = mcp_auth.as_ref().map(|a| a.allowed_domains.len()).unwrap_or(0);
-    let data_text = truncate_width(&data_dir.display().to_string(), 48);
+    let host_total = crate::tui_hosts::host_count();
+    let data_text = truncate_width(&data_dir.display().to_string(), 32);
 
     println!("{}", box_top(ui));
     println!("{}", box_line(ui, &header_row));
@@ -409,7 +410,14 @@ fn render_dashboard(ui: &UiStyle, data_dir: &PathBuf) {
     );
     println!(
         "{}",
-        box_line(ui, &format!("数据目录 : {}", ui.dim(&data_text)))
+        box_line(
+            ui,
+            &format!(
+                "服务器数 : {} 台   数据目录: {}",
+                ui.bold(&host_total.to_string()),
+                ui.dim(&data_text)
+            )
+        )
     );
     println!("{}", box_bot(ui));
 }
@@ -422,8 +430,9 @@ fn print_main_menu(ui: &UiStyle) {
     println!("  {}  {}", ui.amber("[4]"), "两步验证 2FA 管理（终端扫码绑定 / 查看恢复码 / 关闭）");
     println!("  {}  {}", ui.amber("[5]"), "MCP 联动管理（开关、权限模式、手动域名白名单、轮换密钥）");
     println!("  {}  {}", ui.amber("[6]"), "查看 / 复制 MCP 连接配置（直接复制给 AI 客户端）");
-    println!("  {}  {}", ui.amber("[7]"), "生成反代配置模板（Nginx / Caddy 一键复制）");
-    println!("  {}  {}", ui.amber("[8]"), "检查更新与卸载");
+    println!("  {}  {}", ui.amber("[7]"), "服务器与配置备份（添加/删除服务器、导入/导出 .spex/.json）");
+    println!("  {}  {}", ui.amber("[8]"), "生成反代配置模板（Nginx / Caddy 一键复制）");
+    println!("  {}  {}", ui.amber("[9]"), "检查更新与卸载");
     println!("  {}  {}", ui.dim("[0]"), "退出控制台（不影响后台服务运行）");
     println!();
 }
@@ -444,7 +453,7 @@ pub fn run_interactive(data_dir: &PathBuf, start_wizard: bool) -> i32 {
         ui.clear();
         render_dashboard(&ui, data_dir);
         print_main_menu(&ui);
-        let choice = match read_line_trimmed(&format!("{} 请输入编号 [0-8]: ", ui.amber("▸"))) {
+        let choice = match read_line_trimmed(&format!("{} 请输入编号 [0-9]: ", ui.amber("▸"))) {
             Ok(s) => s,
             Err(InputErr::Eof) => return 0,
             Err(InputErr::Io(e)) => {
@@ -460,8 +469,9 @@ pub fn run_interactive(data_dir: &PathBuf, start_wizard: bool) -> i32 {
             "4" => flow_2fa_menu(&ui, data_dir),
             "5" => flow_mcp_menu(&ui, data_dir),
             "6" => flow_mcp_config(&ui, data_dir),
-            "7" => flow_reverse_proxy_template(&ui, data_dir),
-            "8" => flow_upgrade_uninstall(&ui, data_dir),
+            "7" => crate::tui_hosts::flow_hosts_and_backup_menu(&ui, data_dir),
+            "8" => flow_reverse_proxy_template(&ui, data_dir),
+            "9" => flow_upgrade_uninstall(&ui, data_dir),
             "0" | "q" | "quit" | "exit" => {
                 let web = load_auth();
                 let st = service_ctl::query_status(data_dir, web.port);
@@ -480,7 +490,7 @@ pub fn run_interactive(data_dir: &PathBuf, start_wizard: bool) -> i32 {
             }
             "" => Ok(()),
             _ => {
-                println!("{}", ui.red("  无效选项，请输入 0 到 8 之间的数字。"));
+                println!("{}", ui.red("  无效选项，请输入 0 到 9 之间的数字。"));
                 pause(&ui);
                 Ok(())
             }
@@ -792,7 +802,7 @@ fn flow_quick_wizard(ui: &UiStyle, data_dir: &PathBuf) -> Result<(), InputErr> {
             ui.cyan(&format!("http://<你的服务器IP>:{final_port}"))
         );
     } else {
-        println!("  反代提示   : 将你的域名反代到 127.0.0.1:{final_port}（主菜单 [7] 可一键生成配置）");
+        println!("  反代提示   : 将你的域名反代到 127.0.0.1:{final_port}（主菜单 [8] 可一键生成配置）");
     }
 
     if mcp_turned_on {
@@ -1553,12 +1563,14 @@ mod tests {
         let row2 = box_line(&ui, "监听地址 : 127.0.0.1:3737 (仅本机 / 反代模式)");
         let row3 = box_line(&ui, "远程 Web : ● 已开启   管理员: administrator...   2FA: 已开启");
         let row4 = box_line(&ui, "MCP 联动 : ● 已开启   模式: 自动执行   白名单: 32 个");
+        let row5 = box_line(&ui, "服务器数 : 999 台   数据目录: /var/lib/shellpilot");
         let bot = box_bot(&ui);
         assert_eq!(display_width(&top), BOX_INNER_WIDTH + 2);
         assert_eq!(display_width(&row1), BOX_INNER_WIDTH + 2);
         assert_eq!(display_width(&row2), BOX_INNER_WIDTH + 2);
         assert_eq!(display_width(&row3), BOX_INNER_WIDTH + 2);
         assert_eq!(display_width(&row4), BOX_INNER_WIDTH + 2);
+        assert_eq!(display_width(&row5), BOX_INNER_WIDTH + 2);
         assert_eq!(display_width(&bot), BOX_INNER_WIDTH + 2);
     }
 }

@@ -53,7 +53,7 @@ export default function DataBackup({onImported}){
           try{handle=await window.showSaveFilePicker({suggestedName:name,types:[{description:'ShellPilot 备份',accept:{[exportPassword?'application/octet-stream':'application/json']:['.'+extension]}}]});}
           catch(error){if(error.name==='AbortError'){cancel();return;}throw error;}
         }
-        const response=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:exportPassword,sections})});
+        const response=await fetch('/api/export',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:exportPassword,sections})});
         if(!response.ok)throw Error((await response.json()).error||'导出失败');
         const blob=await response.blob();
         if(handle){const writable=await handle.createWritable();try{await writable.write(blob);await writable.close();}catch(error){await writable.abort().catch(()=>{});throw error;}setDone('已保存：'+handle.name);}

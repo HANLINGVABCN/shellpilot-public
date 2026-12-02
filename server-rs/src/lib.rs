@@ -7,6 +7,7 @@ pub mod qrcode;
 pub mod web_auth;
 pub mod service_ctl;
 pub mod tui;
+pub mod tui_hosts;
 pub mod cli;
 pub mod safety; pub use safety::*;
 pub mod chats; pub use chats::*;

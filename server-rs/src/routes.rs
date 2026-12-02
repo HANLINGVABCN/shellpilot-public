@@ -441,7 +441,20 @@ async fn export(State(_st): State<App>, raw: Result<Json<Value>, axum::extract::
     export_response(b, None).await
 }
 
-async fn export_save(State(st): State<App>, raw: Result<Json<Value>, axum::extract::rejection::JsonRejection>) -> Response {
+async fn export_save(
+    State(st): State<App>,
+    headers: axum::http::HeaderMap,
+    raw: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    if matches!(
+        crate::web_auth::inspect_caller(&st, &headers).await,
+        crate::web_auth::CallerAuth::RemoteSession(_)
+    ) {
+        return err(
+            StatusCode::FORBIDDEN,
+            "远程 Web 会话请直接通过浏览器下载导出，不能触发宿主机保存对话框",
+        );
+    }
     let b = parse_body(raw).await;
     export_response(b, Some(st)).await
 }
@@ -544,9 +557,18 @@ async fn import_preview(State(_st): State<App>, raw: Result<Json<Value>, axum::e
     Json(json!({ "hosts": hosts, "providers": providers, "hasChats": has_chats,"counts":counts })).into_response()
 }
 
-async fn export_preview(State(st):State<App>)->Response{
-    let data=crate::crypt::export_all();if let Some(error)=crate::storage_fault(){return err(StatusCode::SERVICE_UNAVAILABLE,error);}
-    match crate::backup::counts(&data){Ok(counts)=>Json(json!({"counts":counts,"nativeSave":crate::backup_save::native_available(&st)})).into_response(),Err(error)=>err400(error)}
+async fn export_preview(State(st): State<App>, headers: axum::http::HeaderMap) -> Response {
+    let data = crate::crypt::export_all();
+    if let Some(error) = crate::storage_fault() {
+        return err(StatusCode::SERVICE_UNAVAILABLE, error);
+    }
+    let caller = crate::web_auth::inspect_caller(&st, &headers).await;
+    let allow_native = !matches!(caller, crate::web_auth::CallerAuth::RemoteSession(_))
+        && crate::backup_save::native_available(&st);
+    match crate::backup::counts(&data) {
+        Ok(counts) => Json(json!({ "counts": counts, "nativeSave": allow_native })).into_response(),
+        Err(error) => err400(error),
+    }
 }
 
 fn decode_and_decrypt(data: &str, password: &str) -> Result<Value, String> {
