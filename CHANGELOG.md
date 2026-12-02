@@ -1,6 +1,14 @@
 # 更新记录
 
-按 GitHub Release 标签记录；应用内部版本当前为 1.0.8。
+按 GitHub Release 标签记录；应用内部版本当前为 1.0.9。
+
+## [build-20261202-v1.0.9](https://github.com/HANLINGVABCN/shellpilot-public/releases/tag/build-20261202-v1.0.9) — 2026-12-03
+
+- Linux 交互式 TUI 控制台新增「[7] 服务器与配置备份」管理面板，顶部实时看板同步显示当前服务器台数。
+- 支持在终端查看、问答式添加（密码登录、SSH 私钥内嵌或路径引用）与删除 SSH 服务器，支持在终端直接切换 MCP 主机授权范围（全部服务器或按编号指定主机），变更后自动同步后台运行中的服务。
+- 终端新增 `.spex`（AES-256-GCM 密码加密）与明文 `.json` 备份文件的导入和导出功能，与 Windows / 安卓客户端完全互通；导入支持自动识别加密、密码重输、内容预览以及合并/覆盖模式。
+- 修复 Windows / Android 开启远程 Web 后外部浏览器导出误触发宿主机保存框的问题：远程会话访问 `/api/export/preview` 始终返回 `nativeSave: false` 并改为浏览器直接下载，同时禁止远程会话直接调用 `/api/export/save`。
+- 前端 6 项测试、后端 54 项单元/集成测试、`verify-tui.mjs` 全部 7 组端到端验收（含服务器添加/删除、MCP 授权、加密 `.spex` 与明文 `.json` 导入导出、远程浏览器导出防护）及三端签名构建（运行 46933349504，一次通过）全部验证完成。未进行本次安卓真机后台或真实 Windows 安装实测。
 
 ## [build-20261202-v1.0.8](https://github.com/HANLINGVABCN/shellpilot-public/releases/tag/build-20261202-v1.0.8) — 2026-12-02
 
