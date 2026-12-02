@@ -1,6 +1,14 @@
 # 更新记录
 
-按 GitHub Release 标签记录；应用内部版本当前为 1.0.7。
+按 GitHub Release 标签记录；应用内部版本当前为 1.0.8。
+
+## [build-20261202-v1.0.8](https://github.com/HANLINGVABCN/shellpilot-public/releases/tag/build-20261202-v1.0.8) — 2026-12-02
+
+- 新增无桌面 Linux 一键安装与升级脚本 `install.sh`：自动识别 `x86_64 / arm64` 架构、校对 `SHA256SUMS.txt`、自动配置 `systemd` 后台保活与开机自启（Docker/LXC 等无 systemd 环境自动降级为内置后台守护），安装完成直接打开中文交互控制台。
+- 二进制内置零依赖中文交互式 TUI 控制台：交互终端直接输入 `shellpilot`（或 `shellpilot menu` / `setup`）即可打开，含对齐校准的顶部实时状态看板、5 步一键引导配置向导、服务启停与日志查看、远程 Web 账密与 2FA 终端扫码绑定、MCP 手动域名白名单管理与轮换、一键查看可复制的 JSON/TOML 配置、Nginx/Caddy 反代模板生成，以及在线升级和默认保留数据的安全卸载。
+- 新增 `shellpilot start / stop / restart / status / logs` 单词快捷服务命令，统一读取 `/etc/shellpilot/env` 数据目录避免 root 服务与控制台目录不一致；保留全部既有非交互 CLI 子命令。
+- 升级 MCP 服务端认证读取为磁盘实时热生效：通过控制台增删远程域名白名单或轮换随机长路径/Bearer 密钥时，运行中的服务无需重启即可立即生效并清理旧会话。
+- 全量 53 项后端单元测试（含中文终端框宽对齐）、`verify-tui.mjs` 交互向导/热重载/守护启停与 `install.sh` 离线验证、既有远程 Web/MCP 端到端回归全部通过；运行 46920117809 完成三端 1.0.8 编译、安卓原永久签名与 16KB 对齐校验并发布全部 6 个正式附件。未进行本次安卓真机后台或真实 Windows 安装实测。
 
 ## [build-20261202-v1.0.7](https://github.com/HANLINGVABCN/shellpilot-public/releases/tag/build-20261202-v1.0.7) — 2026-12-02
 
