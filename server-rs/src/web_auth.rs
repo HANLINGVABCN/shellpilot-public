@@ -413,11 +413,24 @@ pub enum CallerAuth {
 }
 
 pub async fn inspect_caller(st: &Arc<AppState>, headers: &HeaderMap) -> CallerAuth {
-    // 1. In-process Tauri WebView cookie (never honored through reverse proxies)
-    if st.auth.is_local_app_mode() && !has_proxy_headers(headers) && is_loopback_host_header(headers) {
-        if let Some(tok) = extract_cookie(headers, LOCAL_APP_COOKIE) {
-            if constant_time_eq(tok.as_bytes(), st.auth.local_app_token.as_bytes()) {
-                return CallerAuth::LocalApp;
+    // 1. In-process Tauri WebView cookie OR same-machine runtime.json Bearer token (never honored through reverse proxies)
+    if !has_proxy_headers(headers) && is_loopback_host_header(headers) {
+        if st.auth.is_local_app_mode() {
+            if let Some(tok) = extract_cookie(headers, LOCAL_APP_COOKIE) {
+                if constant_time_eq(tok.as_bytes(), st.auth.local_app_token.as_bytes()) {
+                    return CallerAuth::LocalApp;
+                }
+            }
+        }
+        if let Some(auth_hdr) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+            if let Some(runtime_tok) = crate::load_json("runtime.json")
+                .and_then(|v| v["token"].as_str().map(String::from))
+                .filter(|s| !s.is_empty())
+            {
+                let expected = format!("Bearer {runtime_tok}");
+                if constant_time_eq(auth_hdr.as_bytes(), expected.as_bytes()) {
+                    return CallerAuth::LocalApp;
+                }
             }
         }
     }

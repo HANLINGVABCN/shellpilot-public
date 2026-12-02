@@ -24,7 +24,7 @@ try {
         Start-Sleep -Milliseconds 200
     }
     $runtime = Get-Content -LiteralPath $runtimeFile -Raw | ConvertFrom-Json
-    $config = Invoke-RestMethod -Uri ('http://127.0.0.1:' + $runtime.port + '/api/mcp/config')
+    $config = Invoke-RestMethod -Uri ('http://127.0.0.1:' + $runtime.port + '/api/mcp/config') -Headers @{ Authorization = ('Bearer ' + $runtime.token) }
     if ($config.env.SHELLPILOT_DATA -ne (Join-Path $appData 'ShellPilot')) { throw 'GUI and generated MCP config do not share the branded data directory' }
     if ((Split-Path $config.env.SHELLPILOT_DATA -Leaf) -ne 'ShellPilot') { throw 'Application data directory must use the brand name' }
     Write-Output ('PASS: company={0}; product={1}; GUI and MCP use the ShellPilot data directory' -f $version.CompanyName, $version.ProductName)

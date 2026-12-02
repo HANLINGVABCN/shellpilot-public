@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/HANLINGVABCN/shellpilot-public/actions/workflows/verify.yml"><img src="https://github.com/HANLINGVABCN/shellpilot-public/actions/workflows/verify.yml/badge.svg" alt="功能验证" /></a>
   <a href="https://github.com/HANLINGVABCN/shellpilot-public/releases/latest"><img src="https://img.shields.io/github/v/release/HANLINGVABCN/shellpilot-public?label=release" alt="最新版本" /></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-E5A85A" alt="Windows 和 Android" />
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Android%20%7C%20Linux-E5A85A" alt="Windows、Android 和 Linux" />
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-18181B" alt="Rust 与 Tauri 2" />
 </p>
 
@@ -30,6 +30,8 @@ ShellPilot 是运行在自己电脑或安卓设备上的 SSH 工作台。你可�
 | [ShellPilot-Windows-Setup.exe](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/ShellPilot-Windows-Setup.exe) | **Windows 首次使用推荐**，双击安装 |
 | [ShellPilot-portable.zip](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/ShellPilot-portable.zip) | Windows 便携版；解压后运行 `ShellPilot.exe`，更新前先退出应用 |
 | [ShellPilot-arm64.apk](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/ShellPilot-arm64.apk) | Android ARM64 安装包 |
+| [shellpilot-linux-x86_64](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/shellpilot-linux-x86_64) | Linux x86_64 单文件服务端（无桌面 VPS 推荐，自带 Web 控制台、CLI 与 MCP） |
+| [shellpilot-linux-arm64](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/shellpilot-linux-arm64) | Linux ARM64 单文件服务端（ARM 服务器 / 树莓派等，自带 Web 控制台、CLI 与 MCP） |
 | [SHA256SUMS.txt](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/SHA256SUMS.txt) | 下载文件的 SHA256 校验值 |
 
 `Source code.zip` 和 `Source code.tar.gz` 是源码，日常使用无需下载。Windows 界面依赖系统 WebView2，安装程序会处理运行时安装。
@@ -42,7 +44,8 @@ ShellPilot 是运行在自己电脑或安卓设备上的 SSH 工作台。你可�
 - **实时监控**：CPU、内存、磁盘、网络和运行时间。Linux 使用 `/proc`，Windows 使用 PowerShell/CIM，不需要在服务器安装 ShellPilot Agent。
 - **文件管理**：浏览、上传、下载、编辑、复制、移动、回收站、压缩和解压；支持将文件所在目录打开到终端。
 - **内置 AI**：流式回答、批量查询、系统诊断、服务日志、文件修改预览、备份和校验；支持长期记忆管理、暂停继续、消息排队、停止任务、长消息折叠和历史对话管理。
-- **MCP 联动**：内置 AI 与外部 MCP 共用 9 个工具、SSH 连接池、主机授权、执行策略和审计。
+- **远程 Web 服务（三端统一）**：Windows / Android 可一键开启，无桌面 Linux 可通过 CLI 配置启停；单端口复用，强制管理员账号密码，支持可选 TOTP 两步验证（2FA）与一次性恢复码。
+- **MCP 联动**：内置 AI 与外部 MCP 共用 9 个工具、SSH 连接池、主机授权、执行策略和审计；HTTP / SSE 启用随机长路径前缀、手动域名白名单（绝不自动扫描域名）与 Bearer 密钥三重防护。
 - **桌面与手机**：Windows 记忆窗口尺寸、位置和最大化状态；安卓使用适合窄屏的页面导航。
 - **阅读与交互**：终端选区适配界面缩放；AI 输入框默认紧凑，上边缘可拖动调大调小并记忆高度，向上浏览时不被输出拉到底部，网页链接交给系统默认浏览器。
 
