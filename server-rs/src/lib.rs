@@ -5,6 +5,8 @@ pub mod crypt; pub use crypt::*;
 pub mod auth_crypto;
 pub mod qrcode;
 pub mod web_auth;
+pub mod service_ctl;
+pub mod tui;
 pub mod cli;
 pub mod safety; pub use safety::*;
 pub mod chats; pub use chats::*;

@@ -6,7 +6,26 @@ fn main() {
         let first = args[1].as_str();
         if matches!(
             first,
-            "--mcp" | "mcp" | "web" | "serve" | "-h" | "--help" | "help" | "--data"
+            "--mcp"
+                | "mcp"
+                | "web"
+                | "serve"
+                | "menu"
+                | "tui"
+                | "ui"
+                | "setup"
+                | "start"
+                | "stop"
+                | "restart"
+                | "status"
+                | "logs"
+                | "version"
+                | "-v"
+                | "--version"
+                | "-h"
+                | "--help"
+                | "help"
+                | "--data"
         ) || args.iter().any(|a| a == "--mcp")
         {
             match shellpilot_server::cli::dispatch(&args) {

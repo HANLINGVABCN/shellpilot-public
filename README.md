@@ -30,9 +30,19 @@ ShellPilot 是运行在自己电脑或安卓设备上的 SSH 工作台。你可�
 | [ShellPilot-Windows-Setup.exe](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/ShellPilot-Windows-Setup.exe) | **Windows 首次使用推荐**，双击安装 |
 | [ShellPilot-portable.zip](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/ShellPilot-portable.zip) | Windows 便携版；解压后运行 `ShellPilot.exe`，更新前先退出应用 |
 | [ShellPilot-arm64.apk](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/ShellPilot-arm64.apk) | Android ARM64 安装包 |
-| [shellpilot-linux-x86_64](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/shellpilot-linux-x86_64) | Linux x86_64 单文件服务端（无桌面 VPS 推荐，自带 Web 控制台、CLI 与 MCP） |
-| [shellpilot-linux-arm64](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/shellpilot-linux-arm64) | Linux ARM64 单文件服务端（ARM 服务器 / 树莓派等，自带 Web 控制台、CLI 与 MCP） |
+| [shellpilot-linux-x86_64](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/shellpilot-linux-x86_64) | Linux x86_64 单文件服务端（自带中文交互式 TUI 菜单、Web 控制台与 MCP） |
+| [shellpilot-linux-arm64](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/shellpilot-linux-arm64) | Linux ARM64 单文件服务端（ARM 服务器 / 树莓派等，自带中文交互式 TUI 菜单） |
 | [SHA256SUMS.txt](https://github.com/HANLINGVABCN/shellpilot-public/releases/latest/download/SHA256SUMS.txt) | 下载文件的 SHA256 校验值 |
+
+### 无桌面 Linux VPS 一键安装（推荐）
+
+一行命令自动识别架构、校验安装并配置后台开机自启，装完自动打开中文交互式管理菜单（不用记任何命令行参数）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/HANLINGVABCN/shellpilot-public/main/install.sh | bash
+```
+
+之后随时在终端输入一个词 **`shellpilot`** 即可唤出交互控制台（支持一键引导配置、服务启停与日志、账号密码与 2FA 扫码、MCP 手动域名白名单、一键生成配置与 Nginx / Caddy 反代模板）。
 
 `Source code.zip` 和 `Source code.tar.gz` 是源码，日常使用无需下载。Windows 界面依赖系统 WebView2，安装程序会处理运行时安装。
 

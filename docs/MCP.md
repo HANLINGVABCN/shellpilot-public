@@ -34,34 +34,40 @@ ShellPilot 在 **Windows、Android、Linux（含无桌面 VPS）** 三端共用�
 
 ---
 
-## 三、无桌面 Linux VPS 命令行快速上手
+## 三、无桌面 Linux VPS 一键安装与交互式控制台（TUI）
+
+### 方式 A：一行命令安装 + 中文交互菜单（最简单，推荐）
 
 ```bash
-# 1. 设置管理员账号密码（密码至少 8 位）
-shellpilot-server web set-auth --username admin
-
-# 2. （可选）开启两步验证 2FA（终端直接显示二维码）
-shellpilot-server web 2fa setup
-shellpilot-server web 2fa confirm --code 123456
-
-# 3. 开启远程 Web 服务（配合反代用 127.0.0.1，直连用 0.0.0.0）
-shellpilot-server web enable --bind 127.0.0.1 --port 3737
-
-# 4. 开启 MCP 并手动添加允许远程调用的域名
-shellpilot-server mcp enable --mode auto
-shellpilot-server mcp domain add https://sp.example.com
-
-# 5. 输出可直接粘贴给 AI 客户端的 JSON / Codex TOML 配置
-shellpilot-server mcp config --transport http --domain https://sp.example.com
-shellpilot-server mcp config --transport http --domain https://sp.example.com --format toml
-
-# 6. 启动服务（可交给 systemd / Supervisor 保活）
-shellpilot-server serve
+curl -fsSL https://raw.githubusercontent.com/HANLINGVABCN/shellpilot-public/main/install.sh | bash
 ```
 
-常用运维命令：
-- `shellpilot-server web status` / `web disable` / `web logout-all`
-- `shellpilot-server mcp status` / `mcp domain list` / `mcp domain remove <域名>` / `mcp rotate --all`
+安装脚本会自动识别 `x86_64 / arm64`、校验 SHA256、配置 systemd 开机自启（无 systemd 容器自动使用内置后台守护），并直接进入中文交互控制台。以后随时只需输入：
+
+```bash
+shellpilot
+```
+
+即可通过数字编号完成全部操作：
+- **`[1]` 一键引导配置**：5 步问答自动完成管理员账密、监听端口、可选 2FA 扫码、MCP 域名白名单与后台启动；
+- **`[2]` 服务管理**：启动 / 停止 / 重启 / 查看运行日志 / 开机自启；
+- **`[3]` / `[4]` 远程 Web 与 2FA**：开关服务、改账密、切反代/直连模式、扫码开 2FA；
+- **`[5]` / `[6]` MCP 安全与配置**：手动管理域名白名单、轮换随机路径或 Token（自动热生效）、直接打印可复制的 JSON / TOML 配置；
+- **`[7]` 反代模板**：一键生成带 WebSocket 和 SSE 透传的 Nginx / Caddy 配置。
+
+### 方式 B：进阶非交互脚本命令（适合自动化编排）
+
+```bash
+shellpilot web set-auth --username admin
+shellpilot web enable --bind 127.0.0.1 --port 3737
+shellpilot web 2fa setup && shellpilot web 2fa confirm --code 123456
+shellpilot mcp enable --mode auto
+shellpilot mcp domain add https://sp.example.com
+shellpilot mcp config --transport http --domain https://sp.example.com
+shellpilot start
+```
+
+快捷服务命令：`shellpilot status` / `start` / `stop` / `restart` / `logs` / `setup`。
 
 ---
 

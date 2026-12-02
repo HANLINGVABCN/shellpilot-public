@@ -12,7 +12,7 @@ use crate::web_auth::{
     set_remote_enabled_in_file,
 };
 use serde_json::json;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 
 pub enum CliAction {
@@ -28,6 +28,9 @@ pub enum CliAction {
 pub fn default_cli_data_dir() -> PathBuf {
     if let Some(env_dir) = std::env::var_os("SHELLPILOT_DATA").filter(|s| !s.is_empty()) {
         return PathBuf::from(env_dir);
+    }
+    if let Some(sys_dir) = crate::service_ctl::read_system_env_data_dir() {
+        return sys_dir;
     }
     let cwd_data = PathBuf::from("data");
     if cwd_data.join("settings.json").is_file() || cwd_data.join("web-auth.json").is_file() {
@@ -84,51 +87,64 @@ fn read_secret_prompt(prompt: &str) -> Result<String, String> {
 
 fn print_help() {
     println!(
-        r#"ShellPilot 命令行工具（支持无桌面 Linux VPS / Windows）
+        r#"ShellPilot v{} 命令行与交互控制台（支持无桌面 Linux VPS / Windows）
 
-用法:
-  shellpilot-server [--data <目录>] [子命令]
+最简单用法（推荐）:
+  shellpilot                                          在交互终端中直接打开中文 TUI 管理菜单
+  shellpilot menu | tui                               打开中文交互式管理菜单
+  shellpilot setup                                    直接进入 5 步一键引导配置向导
 
-运行服务:
-  shellpilot-server                                   启动服务（默认读取已保存监听配置或 127.0.0.1:3737）
-  shellpilot-server serve [--bind <地址>] [--port <端口>] [--data <目录>]
-  shellpilot-server --mcp                             以 STDIO 模式运行 MCP 服务端
+常用快捷命令:
+  shellpilot status                                   查看后台服务与监听状态
+  shellpilot start | stop | restart                   后台启动 / 停止 / 重启服务
+  shellpilot logs                                     查看最近 50 行运行日志
+  shellpilot serve [--bind <地址>] [--port <端口>]     前台直接运行服务（供 systemd 或调试使用）
+  shellpilot --mcp                                    以 STDIO 模式运行 MCP 服务端
 
-远程 Web 服务管理（强制账号密码，支持可选 2FA）:
-  shellpilot-server web status                        查看 Web 服务、监听地址、账号与 2FA 状态
-  shellpilot-server web set-auth --username <账号> [--password <密码> | --password-stdin]
-                                                      设置或修改管理员账号和密码（密码至少 8 位）
-  shellpilot-server web enable [--bind 127.0.0.1|0.0.0.0] [--port <端口>]
-                                                      开启远程 Web 服务（需先设置账密）
-  shellpilot-server web disable                       关闭远程 Web 服务并吊销所有远程会话
-  shellpilot-server web 2fa setup                     生成两步验证二维码与密钥（终端扫码）
-  shellpilot-server web 2fa confirm --code <6位码>    校验动态码，正式开启 2FA 并生成恢复码
-  shellpilot-server web 2fa disable                   关闭两步验证
-  shellpilot-server web logout-all                    强制退出所有已登录的远程 Web 会话
-
-MCP 联动管理（随机长路径前缀 + 手动域名白名单 + Bearer Token）:
-  shellpilot-server mcp status                        查看 MCP 开关、模式、随机路径、密钥和域名白名单
-  shellpilot-server mcp enable [--mode readonly|ask|ai|auto|full]
-  shellpilot-server mcp disable
-  shellpilot-server mcp domain list                   列出已手动添加的允许远程调用域名
-  shellpilot-server mcp domain add <https://域名>     添加允许远程调用的域名（需含 http:// 或 https://）
-  shellpilot-server mcp domain remove <https://域名>  移除已添加的远程域名
-  shellpilot-server mcp rotate [--prefix] [--token] [--all]
-                                                      轮换随机长路径前缀和/或连接密钥
-  shellpilot-server mcp config [--transport http|sse|stdio] [--domain <白名单域名>] [--format json|toml]
-                                                      输出可直接复制给 AI 客户端的 MCP 配置
+进阶非交互子命令（脚本自动化）:
+  shellpilot [--data <目录>] web status | set-auth | enable | disable | 2fa | logout-all
+  shellpilot [--data <目录>] mcp status | enable | disable | domain | rotate | config
 
 环境变量:
-  SHELLPILOT_DATA   指定数据目录（默认 ~/.local/share/ShellPilot 或 ./data）
+  SHELLPILOT_DATA   指定数据目录（默认读取 /etc/shellpilot/env 或 ~/.local/share/ShellPilot）
   SHELLPILOT_PORT   覆盖监听端口
-  SHELLPILOT_BIND   覆盖监听地址（127.0.0.1 或 0.0.0.0）"#
+  SHELLPILOT_BIND   覆盖监听地址（127.0.0.1 或 0.0.0.0）
+  SHELLPILOT_SERVE  设为 1 时无参数启动直接运行服务，不进入交互菜单"#,
+        crate::tui::APP_VERSION
     );
+}
+
+fn should_open_interactive_by_default() -> bool {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return false;
+    }
+    for key in [
+        "SHELLPILOT_ELECTRON",
+        "SHELLPILOT_SERVE",
+        "SHELLPILOT_PORT",
+        "SHELLPILOT_BIND",
+        "SHELLPILOT_OPEN",
+    ] {
+        if std::env::var_os(key).is_some_and(|v| !v.is_empty()) {
+            return false;
+        }
+    }
+    true
 }
 
 pub fn dispatch(raw_args: &[String]) -> CliAction {
     let mut args: Vec<String> = raw_args.iter().skip(1).cloned().collect();
 
     if args.is_empty() {
+        if should_open_interactive_by_default() {
+            let resolved_data = default_cli_data_dir();
+            crate::init_data_dir(resolved_data.clone());
+            if let Err(err) = crate::validate_storage() {
+                eprintln!("错误：{err}");
+                return CliAction::Exit(1);
+            }
+            return CliAction::Exit(crate::tui::run_interactive(&resolved_data, false));
+        }
         return CliAction::RunServer {
             bind: None,
             port: None,
@@ -145,6 +161,15 @@ pub fn dispatch(raw_args: &[String]) -> CliAction {
 
     let data_dir = take_opt(&mut args, "--data").map(PathBuf::from);
     if args.is_empty() {
+        if should_open_interactive_by_default() {
+            let resolved_data = data_dir.unwrap_or_else(default_cli_data_dir);
+            crate::init_data_dir(resolved_data.clone());
+            if let Err(err) = crate::validate_storage() {
+                eprintln!("错误：{err}");
+                return CliAction::Exit(1);
+            }
+            return CliAction::Exit(crate::tui::run_interactive(&resolved_data, false));
+        }
         return CliAction::RunServer {
             bind: None,
             port: None,
@@ -154,6 +179,11 @@ pub fn dispatch(raw_args: &[String]) -> CliAction {
 
     if matches!(args[0].as_str(), "-h" | "--help" | "help") {
         print_help();
+        return CliAction::Exit(0);
+    }
+
+    if matches!(args[0].as_str(), "-v" | "--version" | "version") {
+        println!("ShellPilot {}", crate::tui::APP_VERSION);
         return CliAction::Exit(0);
     }
 
@@ -177,7 +207,7 @@ pub fn dispatch(raw_args: &[String]) -> CliAction {
         };
     }
 
-    // Management subcommands initialize data directory immediately
+    // Management & interactive TUI subcommands initialize data directory immediately
     let resolved_data = data_dir.unwrap_or_else(default_cli_data_dir);
     crate::init_data_dir(resolved_data.clone());
     if let Err(err) = crate::validate_storage() {
@@ -185,10 +215,40 @@ pub fn dispatch(raw_args: &[String]) -> CliAction {
         return CliAction::Exit(1);
     }
 
+    if matches!(args[0].as_str(), "menu" | "tui" | "ui") {
+        return CliAction::Exit(crate::tui::run_interactive(&resolved_data, false));
+    }
+    if args[0] == "setup" {
+        return CliAction::Exit(crate::tui::run_interactive(&resolved_data, true));
+    }
+
     let result = match args[0].as_str() {
+        "start" => {
+            let web = load_auth();
+            crate::service_ctl::start_service(&resolved_data, web.port).map(|m| println!("✓ {m}"))
+        }
+        "stop" => crate::service_ctl::stop_service(&resolved_data).map(|m| println!("✓ {m}")),
+        "restart" => {
+            let web = load_auth();
+            crate::service_ctl::restart_service(&resolved_data, web.port).map(|m| println!("✓ {m}"))
+        }
+        "status" => {
+            let web = load_auth();
+            let st = crate::service_ctl::query_status(&resolved_data, web.port);
+            println!("服务状态    : {} ({})", if st.running { "运行中" } else { "未运行" }, st.detail);
+            println!("数据目录    : {}", resolved_data.display());
+            println!("远程 Web    : {}（监听 {}:{}）", if web.enabled { "已开启" } else { "未开启" }, web.bind, web.port);
+            let settings = crate::get_settings();
+            println!("MCP 联动    : {}", if settings["mcpEnabled"] == true { "已开启" } else { "未开启" });
+            Ok(())
+        }
+        "logs" => {
+            println!("{}", crate::service_ctl::read_recent_logs(&resolved_data, 50));
+            Ok(())
+        }
         "web" => run_web_cmd(&mut args[1..].to_vec(), &resolved_data),
         "mcp" => run_mcp_cmd(&mut args[1..].to_vec(), &resolved_data),
-        other => Err(format!("未知子命令：{other}（运行 --help 查看用法）")),
+        other => Err(format!("未知子命令：{other}（直接运行 shellpilot 进入交互菜单，或 --help 查看用法）")),
     };
 
     match result {

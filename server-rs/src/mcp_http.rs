@@ -33,7 +33,7 @@ pub const MCP_AUTH_FILE: &str = "mcp-http-auth.json";
 pub const PATH_PREFIX_LEN: usize = 36;
 const MAX_ALLOWED_DOMAINS: usize = 32;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAuthConfig {
     pub token: String,
@@ -225,13 +225,20 @@ pub fn save_auth_file(cfg: &McpAuthConfig) -> Result<(), String> {
 }
 
 pub async fn get_auth(st: &App) -> Result<McpAuthConfig, String> {
-    let mut cached = st.mcp_http.auth.lock().await;
-    if let Some(value) = cached.as_ref() {
-        return Ok(value.clone());
+    let disk_cfg = load_or_init_auth_file()?;
+    let changed = {
+        let mut cached = st.mcp_http.auth.lock().await;
+        let is_changed = match cached.as_ref() {
+            Some(prev) => prev != &disk_cfg,
+            None => false,
+        };
+        *cached = Some(disk_cfg.clone());
+        is_changed
+    };
+    if changed {
+        clear_sessions(st).await;
     }
-    let cfg = load_or_init_auth_file()?;
-    *cached = Some(cfg.clone());
-    Ok(cfg)
+    Ok(disk_cfg)
 }
 
 pub async fn clear_sessions(st: &App) {
