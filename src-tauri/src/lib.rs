@@ -29,6 +29,9 @@ pub fn run() {
 
             let app_handle=app.handle().clone();
             let st=shellpilot_server::AppState::new();
+            st.auth.enable_local_app_mode();
+            let enter_code = st.auth.local_bootstrap_code.clone();
+            let st_nav = st.clone();
             app.manage(st.clone());
             #[cfg(target_os="windows")]
             {*st.folder_picker.write().unwrap()=Some(std::sync::Arc::new(shellpilot_server::workspace::windows::pick_folder));}
@@ -39,14 +42,15 @@ pub fn run() {
                     .await
                     .unwrap_or(3737)
             });
-            let url: tauri::Url = format!("http://127.0.0.1:{}", port)
+            let url: tauri::Url = format!("http://127.0.0.1:{}/api/auth/local-enter?code={}", port, enter_code)
                 .parse()
                 .expect("valid url");
 
             let navigation_handle=app.handle().clone();
             let mut win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .on_navigation(move|url|{
-                    if url.scheme()=="http" && url.host_str()==Some("127.0.0.1") && url.port_or_known_default()==Some(port){return true;}
+                    let current_port = st_nav.auth.actual_port.try_read().map(|p| *p).unwrap_or(port);
+                    if url.scheme()=="http" && url.host_str()==Some("127.0.0.1") && matches!(url.port_or_known_default(), Some(p) if p==port || p==current_port){return true;}
                     if let Ok(url)=shellpilot_server::external::web_url(url.as_str()){
                         let _=navigation_handle.opener().open_url(url,None::<&str>);
                     }

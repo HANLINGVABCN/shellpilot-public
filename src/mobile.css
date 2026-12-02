@@ -198,6 +198,28 @@ html.sp-android { height: 100%; -webkit-text-size-adjust: 100%; }
 .android-app .fm-trash-info { flex-basis: 100%; }
 .android-app .toast { bottom: 24px; max-width: calc(100% - 24px); white-space: normal; }
 
+.android-app .settings-jump-nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 10px; }
+.android-app .settings-jump-nav::-webkit-scrollbar { height: 0; }
+.android-app .sp-panel-card { padding: 14px; }
+.android-app .sp-panel-head { flex-wrap: wrap; gap: 10px; }
+.android-app .sp-listen-grid,
+.android-app .sp-bind-group,
+.android-app .sp-2fa-setup { grid-template-columns: minmax(0, 1fr); }
+.android-app .sp-2fa-qr-wrap { margin: 0 auto; }
+.android-app .sp-2fa-steps { width: 100%; }
+.android-app .sp-row-btns { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
+.android-app .sp-summary-row { flex-direction: column; align-items: stretch; gap: 10px; }
+.android-app .sp-summary-main { flex-direction: column; align-items: flex-start; gap: 6px; }
+.android-app .sp-summary-ops { justify-content: flex-start; }
+.android-app .mcp-field-row { flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 11px; }
+.android-app .mcp-field-label { width: auto; }
+.android-app .mcp-field-row > .btn { align-self: flex-end; }
+.android-app .sp-domain-form { flex-direction: column; align-items: stretch; }
+.android-app .sp-otp-input.compact { width: 100%; }
+.android-app .sp-confirm-input { max-width: none; width: 100%; }
+.android-app .sp-auth-card { padding: 20px 16px 16px; }
+.android-app .mcp-secret { min-width: 140px; }
+
 @media (min-width: 700px) {
   .android-app .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .android-app .stat-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }

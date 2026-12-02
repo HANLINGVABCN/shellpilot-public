@@ -1,0 +1,571 @@
+//! Headless CLI subcommands for Linux / Windows servers:
+//! Configure Web service (account/password, TOTP 2FA, bind/port, enable/disable),
+//! manage MCP (enable/disable, mode, strict manual domain allowlist, prefix/token rotation, config output),
+//! and start the server (`serve`).
+
+use crate::mcp_http::{
+    endpoint_pair, load_or_init_auth_file, normalize_allowed_domain, save_auth_file,
+    PATH_PREFIX_LEN,
+};
+use crate::web_auth::{
+    cli_2fa_confirm, cli_2fa_disable, cli_2fa_setup, load_auth, save_auth, set_credentials_in_file,
+    set_remote_enabled_in_file,
+};
+use serde_json::json;
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+
+pub enum CliAction {
+    RunMcpStdio,
+    RunServer {
+        bind: Option<String>,
+        port: Option<u16>,
+        data_dir: Option<PathBuf>,
+    },
+    Exit(i32),
+}
+
+pub fn default_cli_data_dir() -> PathBuf {
+    if let Some(env_dir) = std::env::var_os("SHELLPILOT_DATA").filter(|s| !s.is_empty()) {
+        return PathBuf::from(env_dir);
+    }
+    let cwd_data = PathBuf::from("data");
+    if cwd_data.join("settings.json").is_file() || cwd_data.join("web-auth.json").is_file() {
+        return cwd_data;
+    }
+    if let Some(base) = std::env::var_os("APPDATA") {
+        return PathBuf::from(base).join("ShellPilot");
+    }
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from("data"))
+        .join("ShellPilot")
+}
+
+fn take_opt(args: &mut Vec<String>, flag: &str) -> Option<String> {
+    let pos = args.iter().position(|a| a == flag)?;
+    if pos + 1 < args.len() {
+        args.remove(pos);
+        Some(args.remove(pos))
+    } else {
+        None
+    }
+}
+
+fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
+    if let Some(pos) = args.iter().position(|a| a == flag) {
+        args.remove(pos);
+        true
+    } else {
+        false
+    }
+}
+
+fn read_secret_prompt(prompt: &str) -> Result<String, String> {
+    eprint!("{prompt}");
+    let _ = io::stderr().flush();
+    #[cfg(unix)]
+    let _ = std::process::Command::new("stty")
+        .arg("-echo")
+        .stdin(std::process::Stdio::inherit())
+        .status();
+    let mut line = String::new();
+    let read_res = io::stdin().lock().read_line(&mut line);
+    #[cfg(unix)]
+    let _ = std::process::Command::new("stty")
+        .arg("echo")
+        .stdin(std::process::Stdio::inherit())
+        .status();
+    eprintln!();
+    read_res.map_err(|e| e.to_string())?;
+    Ok(line.trim_end_matches(&['\r', '\n'][..]).to_string())
+}
+
+fn print_help() {
+    println!(
+        r#"ShellPilot 命令行工具（支持无桌面 Linux VPS / Windows）
+
+用法:
+  shellpilot-server [--data <目录>] [子命令]
+
+运行服务:
+  shellpilot-server                                   启动服务（默认读取已保存监听配置或 127.0.0.1:3737）
+  shellpilot-server serve [--bind <地址>] [--port <端口>] [--data <目录>]
+  shellpilot-server --mcp                             以 STDIO 模式运行 MCP 服务端
+
+远程 Web 服务管理（强制账号密码，支持可选 2FA）:
+  shellpilot-server web status                        查看 Web 服务、监听地址、账号与 2FA 状态
+  shellpilot-server web set-auth --username <账号> [--password <密码> | --password-stdin]
+                                                      设置或修改管理员账号和密码（密码至少 8 位）
+  shellpilot-server web enable [--bind 127.0.0.1|0.0.0.0] [--port <端口>]
+                                                      开启远程 Web 服务（需先设置账密）
+  shellpilot-server web disable                       关闭远程 Web 服务并吊销所有远程会话
+  shellpilot-server web 2fa setup                     生成两步验证二维码与密钥（终端扫码）
+  shellpilot-server web 2fa confirm --code <6位码>    校验动态码，正式开启 2FA 并生成恢复码
+  shellpilot-server web 2fa disable                   关闭两步验证
+  shellpilot-server web logout-all                    强制退出所有已登录的远程 Web 会话
+
+MCP 联动管理（随机长路径前缀 + 手动域名白名单 + Bearer Token）:
+  shellpilot-server mcp status                        查看 MCP 开关、模式、随机路径、密钥和域名白名单
+  shellpilot-server mcp enable [--mode readonly|ask|ai|auto|full]
+  shellpilot-server mcp disable
+  shellpilot-server mcp domain list                   列出已手动添加的允许远程调用域名
+  shellpilot-server mcp domain add <https://域名>     添加允许远程调用的域名（需含 http:// 或 https://）
+  shellpilot-server mcp domain remove <https://域名>  移除已添加的远程域名
+  shellpilot-server mcp rotate [--prefix] [--token] [--all]
+                                                      轮换随机长路径前缀和/或连接密钥
+  shellpilot-server mcp config [--transport http|sse|stdio] [--domain <白名单域名>] [--format json|toml]
+                                                      输出可直接复制给 AI 客户端的 MCP 配置
+
+环境变量:
+  SHELLPILOT_DATA   指定数据目录（默认 ~/.local/share/ShellPilot 或 ./data）
+  SHELLPILOT_PORT   覆盖监听端口
+  SHELLPILOT_BIND   覆盖监听地址（127.0.0.1 或 0.0.0.0）"#
+    );
+}
+
+pub fn dispatch(raw_args: &[String]) -> CliAction {
+    let mut args: Vec<String> = raw_args.iter().skip(1).cloned().collect();
+
+    if args.is_empty() {
+        return CliAction::RunServer {
+            bind: None,
+            port: None,
+            data_dir: None,
+        };
+    }
+
+    if args.len() == 1 && (args[0] == "--mcp" || args[0] == "mcp") {
+        return CliAction::RunMcpStdio;
+    }
+    if args.iter().any(|a| a == "--mcp") {
+        return CliAction::RunMcpStdio;
+    }
+
+    let data_dir = take_opt(&mut args, "--data").map(PathBuf::from);
+    if args.is_empty() {
+        return CliAction::RunServer {
+            bind: None,
+            port: None,
+            data_dir,
+        };
+    }
+
+    if matches!(args[0].as_str(), "-h" | "--help" | "help") {
+        print_help();
+        return CliAction::Exit(0);
+    }
+
+    if args[0] == "serve" {
+        args.remove(0);
+        let bind = take_opt(&mut args, "--bind");
+        let port = match take_opt(&mut args, "--port") {
+            Some(p) => match p.parse::<u16>() {
+                Ok(n) => Some(n),
+                Err(_) => {
+                    eprintln!("错误：无效端口号 {p}");
+                    return CliAction::Exit(2);
+                }
+            },
+            None => None,
+        };
+        return CliAction::RunServer {
+            bind,
+            port,
+            data_dir,
+        };
+    }
+
+    // Management subcommands initialize data directory immediately
+    let resolved_data = data_dir.unwrap_or_else(default_cli_data_dir);
+    crate::init_data_dir(resolved_data.clone());
+    if let Err(err) = crate::validate_storage() {
+        eprintln!("错误：{err}");
+        return CliAction::Exit(1);
+    }
+
+    let result = match args[0].as_str() {
+        "web" => run_web_cmd(&mut args[1..].to_vec(), &resolved_data),
+        "mcp" => run_mcp_cmd(&mut args[1..].to_vec(), &resolved_data),
+        other => Err(format!("未知子命令：{other}（运行 --help 查看用法）")),
+    };
+
+    match result {
+        Ok(()) => CliAction::Exit(0),
+        Err(msg) => {
+            eprintln!("错误：{msg}");
+            CliAction::Exit(1)
+        }
+    }
+}
+
+fn run_web_cmd(args: &mut Vec<String>, data_dir: &PathBuf) -> Result<(), String> {
+    let sub = args.first().map(String::as_str).unwrap_or("status").to_string();
+    if !args.is_empty() {
+        args.remove(0);
+    }
+    match sub.as_str() {
+        "status" => {
+            let cfg = load_auth();
+            println!("数据目录    : {}", data_dir.display());
+            println!("远程 Web    : {}", if cfg.enabled { "已开启" } else { "已关闭" });
+            println!("监听地址    : {}:{}", cfg.bind, cfg.port);
+            println!(
+                "管理员账号  : {}",
+                if cfg.has_credentials() {
+                    cfg.username.as_str()
+                } else {
+                    "（未设置，开启前需先执行 web set-auth）"
+                }
+            );
+            println!(
+                "两步验证2FA : {}",
+                if cfg.totp_enabled {
+                    format!("已开启（剩余 {} 个恢复码）", cfg.recovery_hashes.len())
+                } else {
+                    "未开启".into()
+                }
+            );
+            Ok(())
+        }
+        "set-auth" => {
+            let username = take_opt(args, "--username")
+                .or_else(|| take_opt(args, "-u"))
+                .ok_or("请通过 --username <账号> 指定管理员账号")?;
+            let password = if let Some(p) = take_opt(args, "--password").or_else(|| take_opt(args, "-p")) {
+                p
+            } else if take_flag(args, "--password-stdin") {
+                let mut line = String::new();
+                io::stdin().lock().read_line(&mut line).map_err(|e| e.to_string())?;
+                line.trim_end_matches(&['\r', '\n'][..]).to_string()
+            } else {
+                let p1 = read_secret_prompt("请输入管理员密码（至少 8 位）: ")?;
+                let p2 = read_secret_prompt("请再次输入密码确认: ")?;
+                if p1 != p2 {
+                    return Err("两次输入的密码不一致".into());
+                }
+                p1
+            };
+            let cfg = set_credentials_in_file(&username, &password)?;
+            println!("✓ 已保存管理员凭据（账号：{}）。原有远程会话已全部失效。", cfg.username);
+            if !cfg.enabled {
+                println!("提示：接下来可执行 `shellpilot-server web enable` 开启远程 Web 服务。");
+            }
+            Ok(())
+        }
+        "enable" => {
+            let bind = take_opt(args, "--bind");
+            let port = match take_opt(args, "--port") {
+                Some(p) => Some(p.parse::<u16>().map_err(|_| format!("无效端口号：{p}"))?),
+                None => None,
+            };
+            let cfg = set_remote_enabled_in_file(true, bind.as_deref(), port)?;
+            println!(
+                "✓ 远程 Web 服务已开启：监听 {}:{}（管理员：{}，2FA：{}）",
+                cfg.bind,
+                cfg.port,
+                cfg.username,
+                if cfg.totp_enabled { "已开启" } else { "未开启" }
+            );
+            println!("提示：如果服务已在后台运行，重启服务或等待热加载生效；首次启动请执行 `shellpilot-server serve`。");
+            Ok(())
+        }
+        "disable" => {
+            set_remote_enabled_in_file(false, None, None)?;
+            println!("✓ 远程 Web 服务已关闭，所有远程会话已吊销。");
+            Ok(())
+        }
+        "logout-all" => {
+            let mut cfg = load_auth();
+            cfg.session_version = cfg.session_version.saturating_add(1);
+            cfg.updated_at = crate::now_ms();
+            save_auth(&cfg)?;
+            println!("✓ 已吊销全部远程 Web 登录会话。");
+            Ok(())
+        }
+        "2fa" => {
+            let action = args.first().map(String::as_str).unwrap_or("").to_string();
+            if !args.is_empty() {
+                args.remove(0);
+            }
+            match action.as_str() {
+                "setup" => {
+                    let (secret, uri, qr) = cli_2fa_setup()?;
+                    println!("请使用验证器 App（Google Authenticator / 1Password / Bitwarden 等）扫描下方二维码：\n");
+                    println!("{qr}");
+                    println!("手动密钥 : {secret}");
+                    println!("URI      : {uri}\n");
+                    println!("扫码后执行以下命令完成启用：");
+                    println!("  shellpilot-server web 2fa confirm --code <6位动态验证码>");
+                    Ok(())
+                }
+                "confirm" => {
+                    let code = take_opt(args, "--code")
+                        .or_else(|| args.first().cloned())
+                        .ok_or("请通过 --code <6位验证码> 传入动态验证码")?;
+                    let recovery = cli_2fa_confirm(&code)?;
+                    println!("✓ 两步验证（2FA）已正式开启！\n");
+                    println!("请妥善保存以下 8 个一次性恢复码（仅展示这一次，丢失验证器时可用于应急登录）：");
+                    for (i, c) in recovery.iter().enumerate() {
+                        println!("  {}. {}", i + 1, c);
+                    }
+                    Ok(())
+                }
+                "disable" => {
+                    cli_2fa_disable()?;
+                    println!("✓ 两步验证（2FA）已关闭。");
+                    Ok(())
+                }
+                _ => Err("用法：web 2fa <setup | confirm --code <6位码> | disable>".into()),
+            }
+        }
+        _ => Err(format!("未知 web 子命令：{sub}（运行 --help 查看用法）")),
+    }
+}
+
+fn run_mcp_cmd(args: &mut Vec<String>, data_dir: &PathBuf) -> Result<(), String> {
+    let sub = args.first().map(String::as_str).unwrap_or("status").to_string();
+    if !args.is_empty() {
+        args.remove(0);
+    }
+    match sub.as_str() {
+        "status" => {
+            let settings = crate::get_settings();
+            let auth = load_or_init_auth_file()?;
+            let web = load_auth();
+            let port = crate::load_json("runtime.json")
+                .and_then(|v| v["port"].as_u64())
+                .filter(|p| *p > 0 && *p <= 65535)
+                .unwrap_or(web.port as u64);
+            let mode = if settings["mcpReadOnly"].as_bool().unwrap_or(true) {
+                "readonly"
+            } else {
+                settings["mcpApprovalMode"].as_str().unwrap_or("ask")
+            };
+            println!("数据目录        : {}", data_dir.display());
+            println!(
+                "MCP 状态        : {}",
+                if settings["mcpEnabled"] == true { "已开启" } else { "已关闭" }
+            );
+            println!("执行模式        : {mode}");
+            println!("随机路径前缀    : {}", auth.path_prefix);
+            println!("本机 HTTP 地址  : http://127.0.0.1:{port}/{}/mcp", auth.path_prefix);
+            println!("本机 SSE 地址   : http://127.0.0.1:{port}/{}/mcp/sse", auth.path_prefix);
+            println!("连接密钥(Bearer): {}", auth.token);
+            if auth.allowed_domains.is_empty() {
+                println!("远程域名白名单  : （空 —— 仅允许本机 127.0.0.1 访问）");
+            } else {
+                println!("远程域名白名单  :");
+                for d in &auth.allowed_domains {
+                    println!("  - {d}  ->  {d}/{}/mcp", auth.path_prefix);
+                }
+            }
+            Ok(())
+        }
+        "enable" => {
+            let mut settings = crate::get_settings();
+            settings["mcpEnabled"] = json!(true);
+            if let Some(mode) = take_opt(args, "--mode") {
+                match mode.as_str() {
+                    "readonly" => {
+                        settings["mcpReadOnly"] = json!(true);
+                        settings["mcpApprovalMode"] = json!("ask");
+                    }
+                    "ask" | "ai" | "auto" | "full" => {
+                        settings["mcpReadOnly"] = json!(false);
+                        settings["mcpApprovalMode"] = json!(mode);
+                    }
+                    _ => return Err("执行模式仅支持：readonly | ask | ai | auto | full".into()),
+                }
+            }
+            crate::save_settings(&settings);
+            let auth = load_or_init_auth_file()?;
+            println!("✓ MCP 已开启（随机长路径前缀：/{}/mcp）。", auth.path_prefix);
+            Ok(())
+        }
+        "disable" => {
+            let mut settings = crate::get_settings();
+            settings["mcpEnabled"] = json!(false);
+            crate::save_settings(&settings);
+            println!("✓ MCP 已关闭。");
+            Ok(())
+        }
+        "domain" => {
+            let action = args.first().map(String::as_str).unwrap_or("list").to_string();
+            if !args.is_empty() {
+                args.remove(0);
+            }
+            let mut auth = load_or_init_auth_file()?;
+            match action.as_str() {
+                "list" => {
+                    if auth.allowed_domains.is_empty() {
+                        println!("远程域名白名单为空（仅本机 127.0.0.1 可调用 MCP）。");
+                    } else {
+                        for d in &auth.allowed_domains {
+                            println!("{d}");
+                        }
+                    }
+                    Ok(())
+                }
+                "add" => {
+                    let raw = args.first().ok_or("请指定要添加的完整域名，例如 https://sp.example.com")?;
+                    let norm = normalize_allowed_domain(raw)?;
+                    if !auth.allowed_domains.contains(&norm) {
+                        auth.allowed_domains.push(norm.clone());
+                        save_auth_file(&auth)?;
+                    }
+                    println!("✓ 已添加到 MCP 远程域名白名单：{norm}");
+                    println!("  HTTP : {norm}/{}/mcp", auth.path_prefix);
+                    println!("  SSE  : {norm}/{}/mcp/sse", auth.path_prefix);
+                    Ok(())
+                }
+                "remove" | "rm" | "delete" => {
+                    let raw = args.first().ok_or("请指定要移除的域名")?;
+                    let norm = normalize_allowed_domain(raw).unwrap_or_else(|_| raw.trim().trim_end_matches('/').to_ascii_lowercase());
+                    let before = auth.allowed_domains.len();
+                    auth.allowed_domains.retain(|d| d != &norm);
+                    if auth.allowed_domains.len() == before {
+                        return Err(format!("白名单中不存在该域名：{raw}"));
+                    }
+                    save_auth_file(&auth)?;
+                    println!("✓ 已从 MCP 远程域名白名单移除：{norm}");
+                    Ok(())
+                }
+                _ => Err("用法：mcp domain <list | add <https://域名> | remove <https://域名>>".into()),
+            }
+        }
+        "rotate" => {
+            let rot_prefix = take_flag(args, "--prefix");
+            let rot_token = take_flag(args, "--token");
+            let rot_all = take_flag(args, "--all") || (!rot_prefix && !rot_token);
+            let mut auth = load_or_init_auth_file()?;
+            if rot_all || rot_prefix {
+                auth.path_prefix = crate::auth_crypto::random_urlsafe(PATH_PREFIX_LEN);
+            }
+            if rot_all || rot_token {
+                auth.token = crate::auth_crypto::random_hex(32);
+            }
+            save_auth_file(&auth)?;
+            println!("✓ 已完成轮换：");
+            println!("  新随机路径前缀 : {}", auth.path_prefix);
+            println!("  新连接密钥     : {}", auth.token);
+            println!("提示：如果服务端正在运行，请在 Web 界面点击轮换或重启服务端立即生效。");
+            Ok(())
+        }
+        "config" => {
+            let transport = take_opt(args, "--transport").unwrap_or_else(|| "http".into());
+            let format = take_opt(args, "--format").unwrap_or_else(|| "json".into());
+            let domain = take_opt(args, "--domain");
+            let auth = load_or_init_auth_file()?;
+            let web = load_auth();
+            let port = crate::load_json("runtime.json")
+                .and_then(|v| v["port"].as_u64())
+                .filter(|p| *p > 0 && *p <= 65535)
+                .unwrap_or(web.port as u64);
+
+            if transport == "stdio" {
+                let cfg = crate::mcp_runtime::configuration()?;
+                if format == "toml" {
+                    println!(
+                        "[mcp_servers.shellpilot]\ncommand = {}\nargs = [\"--mcp\"]\n\n[mcp_servers.shellpilot.env]\nSHELLPILOT_DATA = {}",
+                        serde_json::to_string(&cfg["command"]).unwrap_or_default(),
+                        serde_json::to_string(&cfg["env"]["SHELLPILOT_DATA"]).unwrap_or_default()
+                    );
+                } else {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({ "mcpServers": { "shellpilot": cfg } }))
+                            .unwrap()
+                    );
+                }
+                return Ok(());
+            }
+
+            let base = if let Some(d) = domain {
+                let norm = normalize_allowed_domain(&d)?;
+                if !auth.allowed_domains.contains(&norm) {
+                    return Err(format!(
+                        "域名 {norm} 不在手动白名单中，请先执行 `shellpilot-server mcp domain add {norm}`"
+                    ));
+                }
+                norm
+            } else {
+                format!("http://127.0.0.1:{port}")
+            };
+
+            let (http, sse) = endpoint_pair(&base, &auth.path_prefix, &auth.token);
+            let entry = match transport.as_str() {
+                "http" => http,
+                "sse" => sse,
+                _ => return Err("transport 仅支持 http | sse | stdio".into()),
+            };
+            if format == "toml" {
+                println!(
+                    "[mcp_servers.shellpilot]\nurl = {}\nhttp_headers = {{ Authorization = {} }}",
+                    serde_json::to_string(&entry["url"]).unwrap_or_default(),
+                    serde_json::to_string(&entry["headers"]["Authorization"]).unwrap_or_default()
+                );
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "mcpServers": { "shellpilot": entry } }))
+                        .unwrap()
+                );
+            }
+            Ok(())
+        }
+        _ => Err(format!("未知 mcp 子命令：{sub}（运行 --help 查看用法）")),
+    }
+}
+
+/// Headless server runner reusable from both `shellpilot-server` and `shellpilot-app` CLI modes.
+pub fn run_headless_server(
+    cli_bind: Option<String>,
+    cli_port: Option<u16>,
+    cli_data: Option<PathBuf>,
+) {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("server runtime")
+        .block_on(async move {
+            let data_dir = cli_data.unwrap_or_else(default_cli_data_dir);
+            crate::init_data_dir(data_dir);
+            let auth_cfg = load_auth();
+            let bind = cli_bind
+                .and_then(|b| crate::web_auth::validate_bind(&b).ok())
+                .unwrap_or_else(|| {
+                    if auth_cfg.enabled {
+                        auth_cfg.bind.clone()
+                    } else {
+                        "127.0.0.1".into()
+                    }
+                });
+            let port = cli_port.unwrap_or(if auth_cfg.port > 0 { auth_cfg.port } else { 3737 });
+            let st = crate::AppState::new();
+            crate::bootstrap(&st).await;
+            let Ok(listener) = tokio::net::TcpListener::bind((bind.as_str(), port)).await else {
+                eprintln!("无法监听 {bind}:{port}");
+                std::process::exit(1);
+            };
+            let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+            let (reload_tx, reload_rx) = tokio::sync::mpsc::unbounded_channel();
+            let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+            *st.auth.reload_tx.write().await = Some(reload_tx);
+            st.auth.set_actual_listen(bind.clone(), actual_port).await;
+            crate::save_json(
+                "runtime.json",
+                &json!({
+                    "port": actual_port,
+                    "bind": bind,
+                    "token": crate::auth_crypto::random_hex(32)
+                }),
+            );
+            tokio::spawn(async move {
+                let _ = tokio::signal::ctrl_c().await;
+                let _ = stop_tx.send(());
+            });
+            crate::serve_managed(st, listener, bind, actual_port, reload_rx, stop_rx).await;
+        });
+}

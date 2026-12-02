@@ -1,28 +1,60 @@
-// 全局唯一的 WebSocket，断线自动重连
+// 全局唯一的 WebSocket，支持按鉴权状态启停与断线自动重连
 class WS {
   constructor() {
     this.listeners = new Map();
     this.queue = [];
     this.connected = false;
+    this.active = false;
+    this.sock = null;
+    this.retryTimer = null;
+  }
+
+  start() {
+    if (this.active) return;
+    this.active = true;
     this.connect();
   }
 
+  stop() {
+    this.active = false;
+    this.connected = false;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    if (this.sock) {
+      const s = this.sock;
+      this.sock = null;
+      s.onopen = s.onclose = s.onerror = s.onmessage = null;
+      try { s.close(); } catch {}
+    }
+  }
+
   connect() {
+    if (!this.active) return;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    if (this.sock && (this.sock.readyState === 0 || this.sock.readyState === 1)) return;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    this.sock = new WebSocket(`${proto}://${location.host}/ws`);
-    this.sock.onopen = () => {
+    const sock = new WebSocket(`${proto}://${location.host}/ws`);
+    this.sock = sock;
+    sock.onopen = () => {
+      if (this.sock !== sock) return;
       this.connected = true;
       const q = this.queue.splice(0);
-      for (const m of q) this.sock.send(m);
+      for (const m of q) sock.send(m);
       this.emit('_open', {});
     };
-    this.sock.onclose = () => {
+    sock.onclose = () => {
+      if (this.sock !== sock) return;
+      this.sock = null;
       this.connected = false;
       this.emit('_close', {});
-      setTimeout(() => this.connect(), 2000);
+      if (this.active) {
+        this.retryTimer = setTimeout(() => this.connect(), 2000);
+      }
     };
-    this.sock.onerror = () => {};
-    this.sock.onmessage = (e) => {
+    sock.onerror = () => {};
+    sock.onmessage = (e) => {
+      if (this.sock !== sock) return;
       try {
         const msg = JSON.parse(e.data);
         this.emit(msg.type, msg);
@@ -42,7 +74,7 @@ class WS {
 
   send(obj) {
     const s = JSON.stringify(obj);
-    if (this.connected && this.sock.readyState === 1) this.sock.send(s);
+    if (this.connected && this.sock && this.sock.readyState === 1) this.sock.send(s);
     else if (this.queue.length < 500) this.queue.push(s);
   }
 }

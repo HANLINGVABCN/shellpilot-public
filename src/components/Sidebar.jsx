@@ -11,6 +11,7 @@ const NAV = [
 
 export default function Sidebar({
   width, view, setView, onHide, hosts, probeMap, termHostIds, dataUnavailable=false, mobile=false, mobileOpen=true,
+  remoteUser='', onLogout=null,
   onOpenTerminal, onOpenMonitor, onOpenFiles, onAdd, onEdit, onDelete, onCloseHost
 }) {
   const [order, setOrder] = useState(() => loadOrder('shellpilot-nav-order', NAV.map((n) => n.id)));
@@ -187,6 +188,15 @@ export default function Sidebar({
       </div>
 
       <button className="btn add-host" disabled={dataUnavailable} onClick={onAdd}>＋ 添加服务器</button>
+      {remoteUser && onLogout && (
+        <div className="side-auth-bar">
+          <span className="side-auth-user" title={`远程登录账号：${remoteUser}`}>
+            <span className="dot green" />
+            <span>{remoteUser}</span>
+          </span>
+          <button type="button" className="side-logout-btn" onClick={onLogout}>退出登录</button>
+        </div>
+      )}
     </div>
   );
 }

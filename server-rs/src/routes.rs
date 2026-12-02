@@ -22,14 +22,53 @@ async fn open_external_url(State(st):State<App>,Json(body):Json<Value>)->Respons
 }
 
 async fn mcp_call(State(st): State<App>, headers: axum::http::HeaderMap, Json(body): Json<Value>) -> Response {
+    if crate::web_auth::has_proxy_headers(&headers) || !crate::web_auth::is_loopback_host_header(&headers) {
+        return err(StatusCode::FORBIDDEN, "Internal MCP bridge is loopback-only");
+    }
     let runtime = crate::load_json_or("runtime.json", json!({}));
     let expected = runtime["token"].as_str().unwrap_or("");
-    if expected.is_empty() || headers.get(header::AUTHORIZATION).and_then(|v|v.to_str().ok()) != Some(format!("Bearer {expected}").as_str()) {
+    let provided = headers.get(header::AUTHORIZATION).and_then(|v|v.to_str().ok()).unwrap_or("");
+    let expected_header = format!("Bearer {expected}");
+    if expected.is_empty() || !crate::auth_crypto::constant_time_eq(provided.as_bytes(), expected_header.as_bytes()) {
         return err(StatusCode::UNAUTHORIZED,"MCP authentication failed");
     }
     let context = match crate::mcp::context(st) { Ok(value) => value, Err(error) => return err400(error) };
     match context.call(body["name"].as_str().unwrap_or(""), &body.get("arguments").cloned().unwrap_or(json!({}))).await {
         Ok(value) => Json(value).into_response(), Err(error) => err400(error),
+    }
+}
+async fn mcp_domains_put(State(st): State<App>, Json(body): Json<Value>) -> Response {
+    let Some(arr) = body["domains"].as_array() else {
+        return err400("请提供 domains 数组");
+    };
+    let mut domains = Vec::with_capacity(arr.len());
+    for item in arr {
+        let Some(s) = item.as_str() else {
+            return err400("域名列表格式不正确");
+        };
+        domains.push(s.to_string());
+    }
+    match crate::mcp_http::set_allowed_domains(&st, domains).await {
+        Ok(cfg) => Json(json!({ "ok": true, "allowedDomains": cfg.allowed_domains })).into_response(),
+        Err(error) => err400(error),
+    }
+}
+async fn mcp_rotate(State(st): State<App>, Json(body): Json<Value>) -> Response {
+    let target = body["target"].as_str().unwrap_or("both");
+    let (rot_prefix, rot_token) = match target {
+        "prefix" => (true, false),
+        "token" => (false, true),
+        "both" => (true, true),
+        _ => return err400("target 仅支持 prefix、token 或 both"),
+    };
+    match crate::mcp_http::rotate(&st, rot_prefix, rot_token).await {
+        Ok(cfg) => Json(json!({
+            "ok": true,
+            "pathPrefix": cfg.path_prefix,
+            "token": cfg.token
+        }))
+        .into_response(),
+        Err(error) => err400(error),
     }
 }
 async fn mcp_config(State(st):State<App>,Query(query):Query<HashMap<String,String>>) -> Response {
@@ -1283,8 +1322,8 @@ struct Dist;
 async fn static_fallback(method: axum::http::Method, uri: axum::http::Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = percent_encoding::percent_decode_str(path).decode_utf8_lossy().to_string();
-    // Node: 只对 GET 且非 /api 路径做 SPA 回退
-    if method != axum::http::Method::GET || path.starts_with("api/") || path == "api" || path == "ws" {
+    // Node: 只对 GET 且非 /api /ws /mcp 路径做 SPA 回退
+    if method != axum::http::Method::GET || path.starts_with("api/") || path == "api" || path == "ws" || path == "mcp" || path.starts_with("mcp/") {
         return err(StatusCode::NOT_FOUND, "not found");
     }
     if path.contains("..") {
@@ -1310,12 +1349,25 @@ async fn static_fallback(method: axum::http::Method, uri: axum::http::Uri) -> Re
 }
 
 pub fn router(st: App) -> Router {
+    let auth_state = st.clone();
     Router::new()
         .merge(Router::new()
-            .route("/mcp",post(crate::mcp_http::post).get(crate::mcp_http::get).delete(crate::mcp_http::delete))
-            .route("/mcp/sse",get(crate::mcp_http::sse))
-            .route("/mcp/messages",post(crate::mcp_http::messages))
+            .route("/{prefix}/mcp",post(crate::mcp_http::post).get(crate::mcp_http::get).delete(crate::mcp_http::delete))
+            .route("/{prefix}/mcp/sse",get(crate::mcp_http::sse))
+            .route("/{prefix}/mcp/messages",post(crate::mcp_http::messages))
             .layer(axum::extract::DefaultBodyLimit::max(1024*1024)))
+        .route("/api/health", get(crate::web_auth::health))
+        .route("/api/auth/local-enter", get(crate::web_auth::local_enter))
+        .route("/api/auth/status", get(crate::web_auth::auth_status))
+        .route("/api/auth/login", post(crate::web_auth::login))
+        .route("/api/auth/logout", post(crate::web_auth::logout))
+        .route("/api/web-service/config", get(crate::web_auth::web_service_get).put(crate::web_auth::web_service_put))
+        .route("/api/web-service/credentials", post(crate::web_auth::set_credentials))
+        .route("/api/web-service/2fa/setup", post(crate::web_auth::totp_setup))
+        .route("/api/web-service/2fa/confirm", post(crate::web_auth::totp_confirm))
+        .route("/api/web-service/2fa/disable", post(crate::web_auth::totp_disable))
+        .route("/api/web-service/2fa/recovery-regenerate", post(crate::web_auth::totp_regenerate_recovery))
+        .route("/api/web-service/sessions/revoke", post(crate::web_auth::revoke_sessions))
         .route("/api/workspace",get(crate::workspace::status).put(crate::workspace::configure))
         .route("/api/workspace/pick",post(crate::workspace::pick))
         .route("/api/workspace/files",get(crate::workspace::files))
@@ -1337,6 +1389,8 @@ pub fn router(st: App) -> Router {
         .route("/api/open-external-url",post(open_external_url))
         .route("/api/mcp/call", post(mcp_call))
         .route("/api/mcp/config", get(mcp_config))
+        .route("/api/mcp/domains", axum::routing::put(mcp_domains_put))
+        .route("/api/mcp/rotate", post(mcp_rotate))
         .route("/api/mcp/test", post(mcp_test))
         .route("/api/ssh/host-keys", get(ssh_keys))
         .route("/api/ssh/trust", post(ssh_trust))
@@ -1382,5 +1436,6 @@ pub fn router(st: App) -> Router {
         .fallback(static_fallback)
         .layer(axum::extract::DefaultBodyLimit::max(220 * 1024 * 1024))
         .layer(axum::middleware::from_fn(crate::storage::guard))
+        .layer(axum::middleware::from_fn_with_state(auth_state, crate::web_auth::auth_guard))
         .with_state(st)
 }

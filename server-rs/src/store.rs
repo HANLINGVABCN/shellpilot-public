@@ -27,7 +27,7 @@ fn read_json_file(path:&std::path::Path)->Result<Option<Value>,String> {
     let name=path.file_name().unwrap_or_default().to_string_lossy();
     let shape=match name.as_ref(){
         "hosts.json"|"memories.json"|"forward-rules.json"=>value.is_array(),
-        "settings.json"|"agent-jobs.json"|"trusted-host-keys.json"|"observed-host-keys.json"=>value.is_object(),
+        "settings.json"|"agent-jobs.json"|"trusted-host-keys.json"|"observed-host-keys.json"|"web-auth.json"|"mcp-http-auth.json"|"web-auth-pending-2fa.json"=>value.is_object(),
         "chats.json"=>value.as_object().is_some_and(|chats|chats.values().all(Value::is_array)),
         _=>true,
     };

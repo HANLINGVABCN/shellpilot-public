@@ -18,6 +18,7 @@ import EdgeHandle from './components/EdgeHandle.jsx';
 import FileManager from './components/FileManager.jsx';
 import HostIdentityPrompt from './components/HostIdentityPrompt.jsx';
 import WorkspacePanel from './components/WorkspacePanel.jsx';
+import WebLoginView from './components/WebLoginView.jsx';
 
 // 工作台一级标签：终端 / 性能监控 / 文件管理；二级标签是机器（逻辑完全一致：多开、×关闭、图钉固定、拖拽）
 const L1S = [
@@ -58,6 +59,67 @@ const loadActiveId = (activeKey, list) => {
 };
 
 export default function App() {
+  const [auth, setAuth] = useState(null);
+
+  const checkAuth = async () => {
+    try {
+      const data = await api('/auth/status', 'GET', undefined, { timeoutMs: 8000, skipAuthEvent: true });
+      if (typeof data?.authenticated !== 'boolean') {
+        setAuth({ authenticated: true, isLocalApp: false, isRemoteSession: false, remoteDisabled: false });
+      } else {
+        setAuth(data);
+      }
+    } catch {
+      setAuth({ authenticated: true, isLocalApp: false, isRemoteSession: false, remoteDisabled: false });
+    }
+  };
+
+  useEffect(() => {
+    checkAuth();
+    const onAuthRequired = () => {
+      ws.stop();
+      setAuth((prev) => ({ ...(prev || {}), authenticated: false, authRequired: true, remoteDisabled: false }));
+      checkAuth();
+    };
+    const onRemoteDisabled = () => {
+      ws.stop();
+      setAuth((prev) => ({ ...(prev || {}), authenticated: false, authRequired: false, remoteDisabled: true }));
+    };
+    window.addEventListener('shellpilot-auth-required', onAuthRequired);
+    window.addEventListener('shellpilot-remote-disabled', onRemoteDisabled);
+    return () => {
+      window.removeEventListener('shellpilot-auth-required', onAuthRequired);
+      window.removeEventListener('shellpilot-remote-disabled', onRemoteDisabled);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (auth?.authenticated) ws.start();
+    else ws.stop();
+  }, [auth?.authenticated]);
+
+  const handleLogout = async () => {
+    try { await api('/auth/logout', 'POST', {}, { skipAuthEvent: true }); } catch {}
+    ws.stop();
+    await checkAuth();
+  };
+
+  if (!auth) {
+    return (
+      <div className="sp-auth-screen">
+        <div className="sp-auth-loading">正在连接 ShellPilot…</div>
+      </div>
+    );
+  }
+
+  if (!auth.authenticated) {
+    return <WebLoginView auth={auth} onSuccess={checkAuth} onRetry={checkAuth} />;
+  }
+
+  return <Workbench auth={auth} onLogout={handleLogout} />;
+}
+
+function Workbench({ auth, onLogout }) {
   const { android, keyboardOpen } = useAndroidViewport();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
@@ -507,6 +569,8 @@ export default function App() {
             mobile={android} mobileOpen={mobileSidebarOpen}
             hosts={hosts} probeMap={connectionMap} dataUnavailable={!!storageError}
             termHostIds={new Set([...termSessions.map((s) => s.hostId), ...monSessions.map((s) => s.hostId), ...fileSessions.map((s) => s.hostId)])}
+            remoteUser={auth?.isRemoteSession ? auth.username : ''}
+            onLogout={auth?.isRemoteSession ? onLogout : null}
             onOpenTerminal={openFromSidebar(openTerminal)}
             onOpenMonitor={openFromSidebar(openMonitor)}
             onOpenFiles={openFromSidebar(openFiles)}
@@ -735,7 +799,7 @@ export default function App() {
             </div>
           </>
         ) : (
-          <SettingsView />
+          <SettingsView auth={auth} onLogout={onLogout} />
         )}
       </div>
 

@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import DataBackup from './DataBackup.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import McpSettings from './McpSettings.jsx';
+import WebServiceSettings from './WebServiceSettings.jsx';
 
 const rand = (p) => p + '_' + Math.random().toString(36).slice(2, 10);
 
@@ -26,7 +27,7 @@ function presetFor(baseURL) {
   }
 }
 
-export default function SettingsView() {
+export default function SettingsView({ auth, onLogout } = {}) {
   const [s, setS] = useState(null);
   const [err, setErr] = useState('');
   const [saved, setSaved] = useState(false);
@@ -193,12 +194,37 @@ export default function SettingsView() {
           </select>
         </div>
         {defaultModel && <span className="default-badge">当前默认模型：{defaultModel.name}</span>}
+        {auth?.isRemoteSession && onLogout && (
+          <button type="button" className="btn btn-sm" onClick={onLogout}>
+            退出登录（{auth.username}）
+          </button>
+        )}
         {saved && <span className="saved-flash">✅ 已保存</span>}
       </div>
 
+      <nav className="settings-jump-nav" aria-label="配置分区导航">
+        {[
+          ['sec-providers', 'AI 模型'],
+          ['sec-memory', '长期记忆'],
+          ['sec-params', '生成参数'],
+          ['sec-backup', '数据备份'],
+          ['sec-web-service', '远程 Web'],
+          ['sec-mcp', 'MCP 联动']
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className="settings-jump-btn"
+            onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
       {err && <div className="form-err">⚠️ {err}</div>}
 
-      <div className="tip-line">
+      <div id="sec-providers" className="tip-line sp-sec-anchor">
         任何 OpenAI 兼容接口都可以。API Key 只保存在你自己电脑的 <code>data/</code> 目录里，AI 永远看不到它。
         配完每个服务商后，点模型旁的 <code>⚡</code> 实测对话是否连通。
       </div>
@@ -359,9 +385,11 @@ export default function SettingsView() {
         </select>
       </div>
 
-      <MemorySettings settings={s} onSave={save} />
+      <div id="sec-memory" className="sp-sec-anchor">
+        <MemorySettings settings={s} onSave={save} />
+      </div>
       {/* ---------- 参数 ---------- */}
-      <div className="sec-title">生成参数</div>
+      <div id="sec-params" className="sec-title sp-sec-anchor">生成参数</div>
       <div className="card">
         <div className="row" style={{ gap: 10 }}>
           <div style={{ flex: 1 }}>
@@ -388,13 +416,17 @@ export default function SettingsView() {
         </div>
       </div>
 
-      <DataBackup onImported={loadSettings}/>
+      <div id="sec-backup" className="sp-sec-anchor">
+        <DataBackup onImported={loadSettings}/>
+      </div>
 
       <div className="sec-title">SSH 服务器指纹</div>
       <div className="card">
         <div className="tip-line">首次连接自动保存指纹，以后自动验证。只有指纹变化才需要处理，直接在对应机器的内容区操作。</div>
         {hostKeys.length === 0 ? <div className="menu-note">没有待确认的服务器指纹</div> : hostKeys.map((key) => <div className="host-key" key={key.key}><b>{key.name || key.host}{key.changed ? ' · 指纹已变化' : ' · 首次连接'}</b><div>{key.host}:{key.port}</div><code>{key.fingerprint}</code>{key.previous && <div>原指纹：{key.previous}</div>}<div><button className="btn btn-sm" onClick={() => trustKey(key)}>核对并信任</button></div></div>)}
       </div>
+
+      <WebServiceSettings />
       <McpSettings settings={s} onSave={save}/>
 
       <div className="sec-title">操作审计</div>
