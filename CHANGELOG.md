@@ -1,6 +1,14 @@
 # 更新记录
 
-按 GitHub Release 标签记录；应用内部版本当前为 1.0.6。
+按 GitHub Release 标签记录；应用内部版本当前为 1.0.7。
+
+## [build-20261202-v1.0.7](https://github.com/HANLINGVABCN/shellpilot-public/releases/tag/build-20261202-v1.0.7) — 2026-12-02
+
+- Windows、Android 与无桌面 Linux 统一为单端口远程 Web 服务：图形端在设置页提供开关与管理面板，无桌面 Linux 提供 `web set-auth / enable / disable / 2fa setup / 2fa confirm / 2fa disable / logout-all`、`mcp enable / domain add / rotate / config` 与 `serve` 完整命令；支持 `127.0.0.1`（反代）与 `0.0.0.0`（直连）单端口热切换。
+- 开启远程 Web 前强制配置管理员账号密码，支持标准 TOTP 两步验证（二维码绑定与 8 个一次性恢复码）及全端下线；服务不因 `127.0.0.1` 来源免登以防范反代绕过，Windows 与 Android 本机应用窗口保持无感直连，安卓启用 Web 或 MCP 时自动维持前台保活。
+- MCP 接入升级为三重防护：统一启用 36 位随机长路径前缀（`/<随机长字符>/mcp` 及 `/mcp/sse`、`/mcp/messages`），原裸 `/mcp` 路径已移除并返回通用 404；严格采用手动域名白名单，绝不自动扫描浏览器地址或请求头，仅手动登记的域名才会生成远程配置并被后端放行；保留 64 位 Bearer 连接密钥并支持路径与密钥随时轮换。
+- 重构登录页、远程 Web 配置卡片、MCP 配置卡片及设置页快捷锚点导航，完成桌面与 320px/393px 手机窄屏排版回归；新增 `shellpilot-linux-x86_64` 与 `shellpilot-linux-arm64` 单文件可执行程序。
+- 全量前端测试、51 项后端单元测试、无桌面 Linux x86_64/ARM64 真机隔离端到端回归及桌面/手机界面回归通过；Windows 安装包/便携包、Linux 双架构程序与沿用永久签名的 16KB 对齐安卓 APK 在运行 46896120457 构建校验并通过全部摘要核验。未进行本次安卓真机后台实测或真实 Windows 安装实测。
 
 ## [build-20261118-v1.0.6](https://github.com/HANLINGVABCN/shellpilot-public/releases/tag/build-20261118-v1.0.6) — 2026-11-18
 
